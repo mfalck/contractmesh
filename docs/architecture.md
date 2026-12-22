@@ -8,19 +8,20 @@ How the three programs divide the work, and the rules between them, is in CoreMe
 One Python process, one database. SQLite for one person, PostgreSQL for a server.
 
 ```text
- command line ─┐
-               ├─► service.py ─► models.py / db.py ─► database (with the audit log)
- API (api.py) ─┘       │
-                       ├─ deadlines.py      dates from the commencement date
-                       ├─ import_requirements.py, xlsx.py   a workbook's rows, checked before they are stored
-                       ├─ assurance.py      what changed in a control's status
-                       ├─ project_data.py   a project exported whole, or deleted
-                       ├─ backup.py         a checked copy, and putting it back
-                       └─ adapters.py ─► AssuranceMesh, RiskMesh (HTTP, or a mock)
+ desktop (gui/) ─┐
+ command line ───┤
+                 ├─► service.py ─► models.py / db.py ─► database (with the audit log)
+ API (api.py) ───┘       │
+                         ├─ deadlines.py      dates from the commencement date
+                         ├─ import_requirements.py, xlsx.py   a workbook's rows, checked before they are stored
+                         ├─ assurance.py      what changed in a control's status
+                         ├─ project_data.py   a project exported whole, or deleted
+                         ├─ backup.py         a checked copy, and putting it back
+                         └─ adapters.py ─► AssuranceMesh, RiskMesh (HTTP, or a mock)
 ```
 
-Every rule is in `service.py`, so the command line and the API cannot differ. Only `adapters.py` speaks to other
-programs, and nothing reads their databases.
+Every rule is in `service.py`, so the desktop program, the command line and the API cannot differ.
+Only `adapters.py` speaks to other programs, and nothing reads their databases.
 
 ### Decisions
 
@@ -31,8 +32,9 @@ programs, and nothing reads their databases.
 | Nothing is concluded automatically | A changed control flags what rests on it. A person concludes again. |
 | Controls are read on request, not pushed | No program has to be reachable from the others. |
 | All statuses are read each time | A review becomes overdue without any record changing, so "changed since" would miss it. |
-| Workbooks are read by the command line only, not over the API | The file is on the user's own computer, and the API need not take files from others. |
-| No graphical interface in 0.1 | The API and command line came first. |
+| Workbooks are read by the command line and the desktop program, not over the API | The file is on the user's own computer, and the API need not take files from others. |
+| The desktop program calls the service directly, as the command line does | It is for one person on their own computer. PySide6 is optional: servers do not need it. |
+| Texts are translated where they are written (`tr`), not by walking the windows | What the user wrote is then never translated. |
 
 ## Who is responsible for what
 

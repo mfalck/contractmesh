@@ -44,6 +44,25 @@ py -m contractmesh.cli export OUT-1 --out status.csv
 The database is `contractmesh.db` in the current folder, readable only by you; set `CONTRACTMESH_DB` for
 another file, or a PostgreSQL address (`postgresql+psycopg://...`, with the `postgres` extra).
 
+### The desktop program
+
+```powershell
+py -m pip install -e ".[gui]"
+py -m contractmesh.cli gui
+```
+
+The first line is run once, in this folder. The program is in Danish or English (`--language da`), and opens the same
+database as the command line; its address is shown at the bottom left.
+
+- **Requirements:** search and filter, read the wording with its history, and record whether it applies, your conclusion,
+  notes and questions, and a new wording. A conclusion that something is met must rest on evidence you tick.
+- **Needs attention:** deadlines, and what must be looked at again. Double-click a requirement to open it, or evidence to
+  review it.
+- **From Excel:** choose a workbook, see what each row becomes, and store it. Columns that are not recognised are chosen
+  by hand.
+
+Contracts, control mappings, gaps, milestones and activities are shown where they matter, and are recorded over the API.
+
 ### Requirements from Excel
 
 ```powershell

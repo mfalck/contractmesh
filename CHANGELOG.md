@@ -18,6 +18,8 @@
   milestones and activities with implementation and verification apart; deadlines in calendar or
   working days from the commencement date.
 - Risk links and analysis requests to RiskMesh through an adapter, with a mock.
+- A desktop program (`contractmesh gui`, the `gui` extra) in Danish and English: the requirements with their history and
+  a person's decisions and conclusions, what needs attention, and requirements from a workbook with the same preview.
 - Requirements from an Excel workbook (`requirement import`): English and Danish headers, a preview of every row before
   anything is stored, and a later edition of the workbook as new versions of what changed.
 - `sync`: reads the controls from AssuranceMesh and flags the mappings and conclusions that rest on one that changed.

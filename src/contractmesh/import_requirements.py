@@ -138,10 +138,28 @@ def read(content: bytes, filename: str = "", sheet: Optional[str] = None,
         raise ValidationError(f"The workbook could not be used: {e}") from e
     if not found:
         raise ValidationError("No sheet has a header row with the requirement's number and its wording. Name the "
-                              "columns by hand, e.g. --column key=\"Krav nr.\" --column text=\"Kravtekst\".")
+                              "columns by hand.")
     best = max(found, key=lambda s: len(s.rows))
     best.filename, best.sha256 = PurePath(filename.replace("\\", "/")).name[:200], digest
     return best
+
+
+def headers(content: bytes) -> Dict[str, List[str]]:
+    """Each sheet with what may be its headers, for a person to choose from: the fullest of its first rows."""
+    if len(content) > MAX_BYTES:
+        raise ValidationError(f"The workbook is larger than {MAX_BYTES // 1_000_000} MB.")
+    try:
+        out = {}
+        for sheet in xlsx.open_workbook(content).worksheets:
+            best: List[str] = []
+            for _, cells in zip(range(MAX_HEADER_ROW), xlsx.rows(sheet), strict=False):
+                labels = list(dict.fromkeys(" ".join(str(c).split()) for c in cells if _filled(c)))
+                if len(labels) > len(best):
+                    best = labels
+            out[sheet.title] = best
+        return out
+    except ValueError as e:
+        raise ValidationError(f"The workbook could not be used: {e}") from e
 
 
 def _find_columns(header: Sequence[Any], by_hand: Dict[str, str]) -> Dict[str, int]:
@@ -256,7 +274,7 @@ def _deadline(row: Row, value: Any) -> None:
         working = m["kind"].lower().startswith(("work", "business", "arbejds", "hverdag"))
         row.values.update(deadline_days=int(m["days"]), deadline_day_kind="WORKING" if working else "CALENDAR")
         return
-    date, why = _date_from_text(text)
+    date, why = date_from_text(text)
     if date:
         row.values["deadline"] = date
         return
@@ -264,7 +282,7 @@ def _deadline(row: Row, value: Any) -> None:
     row.warnings.append(f"the deadline {text!r} is {why}: it is kept in the notes, and no date is set")
 
 
-def _date_from_text(text: str) -> Tuple[Optional[dt.date], str]:
+def date_from_text(text: str) -> Tuple[Optional[dt.date], str]:
     """The date, or why there is none. Day before month, except that 03/04/2026 could be either and is not read."""
     other = "not a date or a number of days after the commencement"
     try:

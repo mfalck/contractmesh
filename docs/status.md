@@ -29,8 +29,8 @@ the specification, control assurance, is in [AssuranceMesh](https://github.com/m
 | Requirement | State |
 |---|---|
 | ARC-001, section 19: control assurance inside ContractMesh | Deliberately not: a program of its own |
-| UX: navigation between projects, contracts, requirements and so on | No graphical interface; the API's dashboard items have the address of their record |
-| Requirements from a workbook | Done, on the command line: `test_import_requirements.py`. Not over the API |
+| UX: navigation between projects, contracts, requirements and so on | Desktop program: projects, requirements, what needs attention, import: `test_gui.py`. Contracts, mappings, gaps, milestones and activities are shown but recorded over the API |
+| Requirements from a workbook | Done, on the command line and in the desktop program: `test_import_requirements.py`. Not over the API |
 | CM-007 project configuration | `settings` is kept but nothing reads it; commencement date and holidays are used |
 | RM-003 control information to RiskMesh | Kept with the request, not sent: RiskMesh's API has no field for it |
 | CA-016, EV-010 history of an implementation and of evidence reviews | In the audit log only |
@@ -46,7 +46,7 @@ the specification, control assurance, is in [AssuranceMesh](https://github.com/m
 1. Sign-in with OpenID Connect, and TLS in `serve` or a documented proxy.
 2. Run the tests against PostgreSQL, and a way to migrate a changed column.
 3. History of evidence reviews and of implementations as records, and correcting an evidence reference.
-4. A graphical interface.
+4. Contracts, gaps, milestones and activities in the desktop program.
 5. Log successful sign-ins and the caller's address.
 
 ## How it is tested

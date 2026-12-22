@@ -70,6 +70,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub.add_parser("info", help="where the database is, and the other programs")
 
+    gui = sub.add_parser("gui", help="the desktop program (needs the gui extra)")
+    gui.add_argument("--language", choices=("da", "en"), help="default: the one chosen last, or the computer's")
+
     serve = sub.add_parser("serve", help="run the API")
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8100)
@@ -220,6 +223,14 @@ def _run(args: argparse.Namespace) -> int:
         print(f"AssuranceMesh: {os.environ.get('CONTRACTMESH_ASSURANCEMESH_URL') or 'not configured'}")
         return 0
     cm = open_service(args.user)
+    if args.command == "gui":
+        try:
+            import PySide6.QtWidgets  # noqa: F401
+        except ImportError as e:
+            print(f"The desktop program needs PySide6: pip install PySide6-Essentials ({e})", file=sys.stderr)
+            return 1
+        from .gui import run
+        return run(cm, without_password(database_url()) or "", args.language)
     if args.command == "serve":
         if args.no_login and not is_local(args.host):
             print("--no-login only on this computer (127.0.0.1 or localhost).", file=sys.stderr)
