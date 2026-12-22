@@ -355,15 +355,20 @@ class ContractMesh:
                            source_section: Optional[str] = None, source_reference: Optional[str] = None,
                            **fields: Any) -> Requirement:
         with self.write() as s:
-            p = self._project(s, project)
-            r = Requirement(project_id=p.id, key=key.strip(), title=title.strip())
-            self._apply(r, fields, self.REQUIREMENT_FIELDS)
-            if not r.key or not r.title:
-                raise ValidationError("A requirement needs a key and a title.")
-            self._check_requirement(s, r)
-            self._new(s, r)
-            self._version(s, r, 1, text, source_version_id, source_section, source_reference, None)
-            return r
+            return self._add_requirement(s, self._project(s, project), key, title, text, source_version_id,
+                                         source_section, source_reference, fields)
+
+    def _add_requirement(self, s: Session, p: Project, key: str, title: str, text: str,
+                         source_version_id: Optional[str], source_section: Optional[str],
+                         source_reference: Optional[str], fields: Dict[str, Any]) -> Requirement:
+        r = Requirement(project_id=p.id, key=key.strip(), title=title.strip())
+        self._apply(r, fields, self.REQUIREMENT_FIELDS)
+        if not r.key or not r.title:
+            raise ValidationError("A requirement needs a key and a title.")
+        self._check_requirement(s, r)
+        self._new(s, r)
+        self._version(s, r, 1, text, source_version_id, source_section, source_reference, None)
+        return r
 
     def _version(self, s: Session, r: Requirement, number: int, text: str, source_version_id: Optional[str],
                  section: Optional[str], reference: Optional[str], reason: Optional[str]) -> RequirementVersion:
@@ -411,20 +416,23 @@ class ContractMesh:
         if not (reason or "").strip():
             raise ValidationError("Say why the requirement changed.")
         with self.write(reason) as s:
-            r = self.get(s, Requirement, requirement_id)
-            last = self._current_version(s, r.id)
-            if source_version_id is None and source_reference is None:
-                source_version_id, source_reference = last.source_version_id, last.source_reference
-                source_section = source_section or last.source_section
-            v = self._version(s, r, last.number + 1, text, source_version_id, source_section, source_reference,
-                              reason)
-            why = f"The requirement changed to version {v.number}: {reason}"
-            for m in s.scalars(select(Mapping).where(Mapping.requirement_id == r.id, Mapping.ended.is_(False))):
-                m.needs_review = why
-            current = self._current_assessment(s, r.id)
-            if current is not None:
-                current.needs_review = why
-            return v
+            return self._revise(s, self.get(s, Requirement, requirement_id), text, reason, source_version_id,
+                                source_section, source_reference)
+
+    def _revise(self, s: Session, r: Requirement, text: str, reason: str, source_version_id: Optional[str],
+                source_section: Optional[str], source_reference: Optional[str]) -> RequirementVersion:
+        last = self._current_version(s, r.id)
+        if source_version_id is None and source_reference is None:
+            source_version_id, source_reference = last.source_version_id, last.source_reference
+            source_section = source_section or last.source_section
+        v = self._version(s, r, last.number + 1, text, source_version_id, source_section, source_reference, reason)
+        why = f"The requirement changed to version {v.number}: {reason}"
+        for m in s.scalars(select(Mapping).where(Mapping.requirement_id == r.id, Mapping.ended.is_(False))):
+            m.needs_review = why
+        current = self._current_assessment(s, r.id)
+        if current is not None:
+            current.needs_review = why
+        return v
 
     @staticmethod
     def _current_version(s: Session, requirement_id: str) -> RequirementVersion:

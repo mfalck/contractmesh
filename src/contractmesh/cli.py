@@ -12,13 +12,14 @@ Settings come from the environment:
 
 import argparse
 import getpass
+import io
 import json
 import os
 import sys
 from typing import Any, List, Optional
 
 from coremesh.errors import DomainError
-from coremesh.files import write_private
+from coremesh.files import read_at_most, write_private
 from coremesh.http.host_check import is_local
 from coremesh.urls import without_password
 
@@ -122,6 +123,19 @@ def build_parser() -> argparse.ArgumentParser:
     rl.add_argument("project")
     rl.add_argument("--search")
     req.add_parser("show").add_argument("requirement_id")
+    ri = req.add_parser("import", help="requirements from an Excel workbook: first only what would happen")
+    ri.add_argument("project")
+    ri.add_argument("file", help="an .xlsx file with a row per requirement")
+    ri.add_argument("--sheet", help="default: the one with the most requirements")
+    ri.add_argument("--column", action="append", default=[], metavar="FIELD=HEADER",
+                    help="name a column by hand, e.g. text=Kravtekst; 'owner=' leaves the owner out")
+    ri.add_argument("--source", help="where the requirements come from when a row does not say, e.g. 'Appendix 7, 1.2'")
+    ri.add_argument("--contract", help="the contract the new requirements belong to (its key)")
+    ri.add_argument("--kind", default="CONTRACTUAL", choices=models.REQUIREMENT_KINDS, help="when a row does not say")
+    ri.add_argument("--apply", action="store_true", help="write (without: only say what would happen)")
+    ri.add_argument("--update", action="store_true", help="also change the requirements that are here; needs --reason")
+    ri.add_argument("--reason", help="why they change, kept with each new version")
+    ri.add_argument("--skip-errors", action="store_true", help="import the rest when some rows cannot be used")
 
     dash = sub.add_parser("dashboard")
     dash.add_argument("project")
@@ -152,6 +166,50 @@ def main(argv: Optional[List[str]] = None) -> int:
     except (ValueError, OSError, adapters.Unavailable) as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1
+
+
+def _short(value: Any, longest: int = 70) -> str:
+    text = " ".join(str("(nothing)" if value is None else value).split())
+    return text if len(text) <= longest else text[:longest - 1] + "…"
+
+
+def _import_requirements(cm: ContractMesh, args: argparse.Namespace) -> int:
+    """Shows what a workbook would do to the project's requirements, and does it with --apply."""
+    from . import import_requirements as imp
+    if any("=" not in c for c in args.column):
+        raise ValueError("--column is FIELD=HEADER, e.g. --column text=Kravtekst")
+    if isinstance(sys.stdout, io.TextIOWrapper):
+        sys.stdout.reconfigure(errors="replace")       # a character the console cannot show must not stop it
+    columns = dict(c.partition("=")[::2] for c in args.column)
+    sheet = imp.read(read_at_most(args.file, imp.MAX_BYTES, "The workbook"), args.file, args.sheet,
+                     {f.strip(): h.strip() for f, h in columns.items()})
+    options: dict = {"source": args.source, "contract": args.contract, "kind": args.kind}
+    print(f"Sheet {sheet.name!r}, header in row {sheet.header_row}")
+    print("  read:     " + ", ".join(f"{f} from {h!r}" for f, h in sheet.columns.items()))
+    if sheet.unused:
+        print("  not read: " + ", ".join(repr(h) for h in sheet.unused))
+    if args.apply:
+        _print(imp.apply(cm, args.project, sheet, update=args.update, reason=args.reason,
+                         skip_errors=args.skip_errors, **options))
+        return 0
+    items = imp.plan(cm, args.project, sheet, **options)
+    for i in items:
+        if i.action != "same" or i.warnings:
+            print(f"{i.action:<7} row {i.row:<5} {i.key:<14} {_short(i.title)}")
+        for f, (old, new) in i.changes.items():
+            print(f"          {f}: {_short(old)}  ->  {_short(new)}")
+        for p in i.problems:
+            print(f"          {p}")
+        for w in i.warnings:
+            print(f"          note: {w}")
+    counts = {a: sum(1 for i in items if i.action == a) for a in ("create", "change", "same", "skip", "error")}
+    print(f"{counts['create']} new, {counts['change']} changed, {counts['same']} the same, {counts['skip']} without "
+          f"wording, {counts['error']} that cannot be used")
+    print("Nothing written. Run again with --apply" + (
+        ", and --update --reason \"...\" to change those that are here" if counts["change"] else "") + (
+        "; correct the rows that cannot be used, or leave them out with --skip-errors" if counts["error"] else "")
+        + ".", file=sys.stderr)
+    return 0
 
 
 def _run(args: argparse.Namespace) -> int:
@@ -221,6 +279,8 @@ def _run(args: argparse.Namespace) -> int:
             for r in cm.requirements(args.project, search=args.search):
                 req = r["requirement"]
                 print(f"{req.key:<14} {r['applicability']:<22} {r['compliance']:<20} {req.title}")
+        elif args.requirement_command == "import":
+            return _import_requirements(cm, args)
         else:
             _print(cm.requirement(args.requirement_id))
         return 0

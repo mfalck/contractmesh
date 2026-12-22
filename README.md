@@ -44,6 +44,30 @@ py -m contractmesh.cli export OUT-1 --out status.csv
 The database is `contractmesh.db` in the current folder, readable only by you; set `CONTRACTMESH_DB` for
 another file, or a PostgreSQL address (`postgresql+psycopg://...`, with the `postgres` extra).
 
+### Requirements from Excel
+
+```powershell
+py -m contractmesh.cli requirement import OUT-1 D:\krav.xlsx --source "Appendix 7, version 1.2"
+py -m contractmesh.cli requirement import OUT-1 D:\krav.xlsx --source "Appendix 7, version 1.2" --apply
+```
+
+The first command writes nothing: it says which columns were read and which were not, and what each row would become. The
+second stores the new requirements, all or none.
+
+- **What it needs:** a row per requirement, with its number and its wording. Title, source, section, parent, category,
+  priority, owner, function, deadline and notes are read when they are there. English and Danish headers are recognised;
+  name others by hand: `--column "text=Our wording"`.
+- **Not guessed:** "30 days after commencement" is a deadline, and "as agreed" is not: it is kept in the notes, and the
+  row is marked. `03/04/2026` can be two dates and is not read.
+- **Numbers:** format the number column as text in Excel. As a number, 4.10 is read as 4.1, and Excel can make 4.2 a date.
+- **A new edition of the workbook** shows what changed. `--apply --update --reason "Version 1.3"` stores it: a new wording
+  is a new version, and what was assessed on the earlier one is flagged for review. An empty cell changes nothing, and a
+  requirement that is no longer in the workbook stays.
+- **Rows that cannot be used** stop the import, unless `--skip-errors` leaves them out.
+
+Nothing is concluded: applicability and compliance start as not assessed. The workbook is not kept; the audit log has its
+name and SHA-256.
+
 ### The API
 
 ```powershell
