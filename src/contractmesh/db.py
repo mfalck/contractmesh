@@ -25,6 +25,11 @@ audit_sql.keep_history(AuditedSession, {
 }, never_deleted=(models.RequirementVersion, models.Applicability, models.Mapping, models.ComplianceAssessment))
 
 
+def prepare(engine: Any) -> None:
+    """Adds the tables a database from an earlier version lacks."""
+    models.Base.metadata.create_all(engine)
+
+
 def open_database(url: str) -> Any:
     """Opens (and creates) the database at `url`, e.g. sqlite:///contractmesh.db."""
     return audit_sql.open_database(url, models.Base.metadata, AuditedSession)

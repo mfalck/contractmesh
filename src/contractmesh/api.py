@@ -22,6 +22,7 @@ from fastapi.responses import JSONResponse, Response
 from sqlalchemy import inspect as sa_inspect
 
 from . import models
+from .adapters import Unavailable
 from .service import ROLES, ContractMesh
 
 needs = ROLES.needs
@@ -45,7 +46,7 @@ def as_dict(obj: Any) -> Any:
 
 
 def create_app(cm: ContractMesh, *, open_without_token: bool = False, allowed_hosts: Any = (),
-               riskmesh: Any = None, docs: bool = False) -> FastAPI:
+               riskmesh: Any = None, assurancemesh: Any = None, docs: bool = False) -> FastAPI:
     """open_without_token: no sign-in (one person, this computer only; the host check refuses the rest)."""
     app = FastAPI(title="ContractMesh", version=_version(), docs_url="/docs" if docs else None,
                   redoc_url=None, openapi_url="/openapi.json" if docs else None)
@@ -56,7 +57,7 @@ def create_app(cm: ContractMesh, *, open_without_token: bool = False, allowed_ho
     app.add_middleware(CorrelationIdMiddleware)
 
     for error, code in ((ValidationError, 422), (NotFoundError, 404), (ConflictError, 409),
-                        (AuthenticationError, 401), (PermissionDenied, 403)):
+                        (AuthenticationError, 401), (PermissionDenied, 403), (Unavailable, 503)):
         app.add_exception_handler(error, _answer(code))
 
     async def authorize(request: Request, authorization: Optional[str] = Header(None),
@@ -118,6 +119,16 @@ def create_app(cm: ContractMesh, *, open_without_token: bool = False, allowed_ho
     def update_project(project: str, body: Dict[str, Any] = Body(...)) -> Any:
         return as_dict(cm.update_project(project, cm.caller.reason, **body))
 
+    @v1.get("/projects/{project}/export.json")
+    @needs("viewer")
+    def export_project(project: str) -> Any:
+        return cm.export_project(project)
+
+    @v1.post("/projects/{project}/delete")
+    @needs("admin")
+    def delete_project(project: str, body: Dict[str, Any] = Body(...)) -> Any:
+        return {"deleted": cm.delete_project(project, _pop(dict(body), "confirm"), _pop(dict(body), "reason"))}
+
     @v1.get("/projects/{project}/contracts")
     @needs("viewer")
     def list_contracts(project: str) -> Any:
@@ -162,8 +173,9 @@ def create_app(cm: ContractMesh, *, open_without_token: bool = False, allowed_ho
     @v1.get("/projects/{project}/requirements")
     @needs("viewer")
     def list_requirements(project: str, kind: Optional[str] = None, owner: Optional[str] = None,
-                          q: Optional[str] = None) -> Any:
-        return as_dict(cm.requirements(project, kind, owner, q))
+                          q: Optional[str] = None, contract: Optional[str] = None,
+                          compliance: Optional[str] = None, applicability: Optional[str] = None) -> Any:
+        return as_dict(cm.requirements(project, kind, owner, q, contract, compliance, applicability))
 
     @v1.post("/projects/{project}/requirements", status_code=201)
     @needs("editor")
@@ -234,6 +246,19 @@ def create_app(cm: ContractMesh, *, open_without_token: bool = False, allowed_ho
     def control_changed(control_id: str, body: Dict[str, Any] = Body(...)) -> Any:
         return as_dict(cm.control_changed(control_id, _pop(dict(body), "what")))
 
+    @v1.get("/controls/status")
+    @needs("viewer")
+    def control_snapshots() -> Any:
+        return as_dict(cm.control_snapshots())
+
+    @v1.post("/controls/sync")
+    @needs("editor")
+    def sync_controls() -> Any:
+        if assurancemesh is None:
+            raise ConflictError("No AssuranceMesh is configured (CONTRACTMESH_ASSURANCEMESH_URL).")
+        assurancemesh.correlation_id = current()
+        return as_dict(cm.sync_controls(assurancemesh))
+
     # -- evidence, gaps, activities ------------------------------------------------------------------------
 
     @v1.get("/evidence")
@@ -280,6 +305,20 @@ def create_app(cm: ContractMesh, *, open_without_token: bool = False, allowed_ho
     def link_risk(body: Dict[str, Any] = Body(...)) -> Any:
         b = dict(body)
         return as_dict(cm.link_risk(_pop(b, "risk"), **b))
+
+    for path, record in (("gaps", models.Gap), ("activities", models.Activity), ("evidence", models.Evidence),
+                         ("milestones", models.Milestone)):
+        _record_route(v1, cm, path, record)
+
+    @v1.get("/projects/{project}/milestones")
+    @needs("viewer")
+    def list_milestones(project: str) -> Any:
+        return as_dict(cm.milestones(project))
+
+    @v1.patch("/milestones/{milestone_id}")
+    @needs("editor")
+    def update_milestone(milestone_id: str, body: Dict[str, Any] = Body(...)) -> Any:
+        return as_dict(cm.update_milestone(milestone_id, **body))
 
     @v1.post("/projects/{project}/milestones", status_code=201)
     @needs("editor")
@@ -342,8 +381,9 @@ def create_app(cm: ContractMesh, *, open_without_token: bool = False, allowed_ho
 
     @v1.get("/projects/{project}/dashboard")
     @needs("viewer")
-    def dashboard(project: str, within_days: int = Query(30, ge=1, le=366)) -> Any:
-        return as_dict(cm.dashboard(project, within_days))
+    def dashboard(project: str, within_days: int = Query(30, ge=1, le=366), contract: Optional[str] = None,
+                  compliance: Optional[str] = None, owner: Optional[str] = None) -> Any:
+        return as_dict(cm.dashboard(project, within_days, contract=contract, compliance=compliance, owner=owner))
 
     @v1.get("/projects/{project}/export.csv")
     @needs("viewer")
@@ -366,6 +406,16 @@ def create_app(cm: ContractMesh, *, open_without_token: bool = False, allowed_ho
 
     app.include_router(v1)
     return app
+
+
+def _record_route(v1: APIRouter, cm: ContractMesh, path: str, cls: Any) -> None:
+    """One record by its id: what the dashboard's items point to."""
+
+    @needs("viewer")
+    def get_one(entity_id: str) -> Any:
+        with cm.read() as s:
+            return as_dict(cm.get(s, cls, entity_id))
+    v1.add_api_route(f"/{path}/{{entity_id}}", get_one, methods=["GET"], name=f"get_{path}")
 
 
 def _party_routes(v1: APIRouter, cm: ContractMesh, path: str, cls: Any) -> None:

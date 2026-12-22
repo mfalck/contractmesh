@@ -6,6 +6,8 @@ Settings come from the environment:
   CONTRACTMESH_DB              the database (default: contractmesh.db here); a SQLAlchemy address for PostgreSQL
   CONTRACTMESH_RISKMESH_URL    RiskMesh's address, e.g. https://riskmesh.example
   CONTRACTMESH_RISKMESH_TOKEN  a RiskMesh API token for ContractMesh (role viewer)
+  CONTRACTMESH_ASSURANCEMESH_URL    AssuranceMesh's address
+  CONTRACTMESH_ASSURANCEMESH_TOKEN  an AssuranceMesh API token for ContractMesh (role viewer)
 """
 
 import argparse
@@ -16,6 +18,7 @@ import sys
 from typing import Any, List, Optional
 
 from coremesh.errors import DomainError
+from coremesh.files import write_private
 from coremesh.http.host_check import is_local
 from coremesh.urls import without_password
 
@@ -40,6 +43,13 @@ def riskmesh_adapter() -> Any:
     return adapters.RiskMeshHttp(url, os.environ.get("CONTRACTMESH_RISKMESH_TOKEN"))
 
 
+def assurancemesh_adapter() -> Any:
+    url = os.environ.get("CONTRACTMESH_ASSURANCEMESH_URL")
+    if not url:
+        return None
+    return adapters.AssuranceMeshHttp(url, os.environ.get("CONTRACTMESH_ASSURANCEMESH_TOKEN"))
+
+
 def _login_name() -> str:
     try:
         return getpass.getuser()[:100]
@@ -57,7 +67,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--user", help="who makes the changes, for the audit log (default: your login name)")
     sub = p.add_subparsers(dest="command", required=True)
 
-    sub.add_parser("info", help="where the database is, and RiskMesh")
+    sub.add_parser("info", help="where the database is, and the other programs")
 
     serve = sub.add_parser("serve", help="run the API")
     serve.add_argument("--host", default="127.0.0.1")
@@ -81,6 +91,21 @@ def build_parser() -> argparse.ArgumentParser:
     pa.add_argument("--commencement", help="the contract's commencement date (YYYY-MM-DD)")
     project.add_parser("list").add_argument("--archived", action="store_true")
 
+    pe = project.add_parser("export", help="everything recorded about it, as JSON")
+    pe.add_argument("project")
+    pe.add_argument("--out", required=True, help="a new file")
+    project.add_parser("archive").add_argument("project")
+    pd = project.add_parser("delete", help="delete an archived project and its history")
+    pd.add_argument("project")
+    pd.add_argument("--confirm", required=True, metavar="KEY", help="the project's key once more")
+    pd.add_argument("--reason", required=True)
+
+    sub.add_parser("sync", help="read the controls from AssuranceMesh and flag what rests on a changed one")
+    sub.add_parser("backup", help="a checked copy of the database (SQLite)").add_argument("file")
+    rs = sub.add_parser("restore", help="put a backup in place of the database; revokes the API tokens")
+    rs.add_argument("file")
+    rs.add_argument("--replace", action="store_true", help="also when there is data (which is kept beside it)")
+
     req = sub.add_parser("requirement").add_subparsers(dest="requirement_command", required=True)
     ra = req.add_parser("add")
     ra.add_argument("project")
@@ -100,6 +125,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     dash = sub.add_parser("dashboard")
     dash.add_argument("project")
+    dash.add_argument("--contract", help="only this contract's requirements")
+    dash.add_argument("--compliance", choices=models.COMPLIANCE)
+    dash.add_argument("--owner")
     dash.add_argument("--days", type=int, default=30, help="deadlines within this many days")
 
     export = sub.add_parser("export", help="a status overview as CSV")
@@ -121,7 +149,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     except DomainError as e:
         print(f"{type(e).__name__}: {e}", file=sys.stderr)
         return 1
-    except ValueError as e:
+    except (ValueError, OSError, adapters.Unavailable) as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1
 
@@ -131,6 +159,7 @@ def _run(args: argparse.Namespace) -> int:
         print(f"ContractMesh {__version__}")
         print(f"database: {without_password(database_url())}")
         print(f"RiskMesh: {os.environ.get('CONTRACTMESH_RISKMESH_URL') or 'not configured'}")
+        print(f"AssuranceMesh: {os.environ.get('CONTRACTMESH_ASSURANCEMESH_URL') or 'not configured'}")
         return 0
     cm = open_service(args.user)
     if args.command == "serve":
@@ -142,7 +171,8 @@ def _run(args: argparse.Namespace) -> int:
                   "or run with --no-login on this computer.", file=sys.stderr)
             return 1
         import uvicorn
-        uvicorn.run(create_app(cm, open_without_token=args.no_login, riskmesh=riskmesh_adapter(), docs=args.docs),
+        uvicorn.run(create_app(cm, open_without_token=args.no_login, riskmesh=riskmesh_adapter(),
+                               assurancemesh=assurancemesh_adapter(), docs=args.docs),
                     host=args.host, port=args.port, server_header=False)
         return 0
     if args.command == "token":
@@ -156,8 +186,29 @@ def _run(args: argparse.Namespace) -> int:
     if args.command == "project":
         if args.project_command == "add":
             _print(cm.create_project(args.key, args.name, commencement_date=args.commencement))
+        elif args.project_command == "archive":
+            _print(cm.update_project(args.project, archived=True))
+        elif args.project_command == "export":
+            text = json.dumps(cm.export_project(args.project), indent=2, ensure_ascii=False)
+            print(write_private(args.out, text.encode("utf-8")))
+        elif args.project_command == "delete":
+            _print({"deleted": cm.delete_project(args.project, args.confirm, args.reason)})
+            print("The audit log and earlier backups still hold what was recorded about it.", file=sys.stderr)
         else:
             _print(cm.projects(args.archived))
+        return 0
+    if args.command == "sync":
+        adapter = assurancemesh_adapter()
+        if adapter is None:
+            print("No AssuranceMesh is configured (CONTRACTMESH_ASSURANCEMESH_URL).", file=sys.stderr)
+            return 1
+        _print(cm.sync_controls(adapter))
+        return 0
+    if args.command == "backup":
+        _print(cm.backup(args.file))
+        return 0
+    if args.command == "restore":
+        _print(cm.restore(args.file, args.replace))
         return 0
     if args.command == "requirement":
         if args.requirement_command == "add":
@@ -174,7 +225,8 @@ def _run(args: argparse.Namespace) -> int:
             _print(cm.requirement(args.requirement_id))
         return 0
     if args.command == "dashboard":
-        _print(cm.dashboard(args.project, args.days))
+        _print(cm.dashboard(args.project, args.days, contract=args.contract, compliance=args.compliance,
+                            owner=args.owner))
         return 0
     if args.command == "export":
         text = csv_text(cm.export_rows(args.project), cm.EXPORT_COLUMNS)

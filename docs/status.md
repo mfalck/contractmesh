@@ -1,0 +1,60 @@
+# What is implemented
+
+As of 22 December 2026, against the ContractMesh MVSP 0.1 specification. "Done" means that a test shows it. Section 5 of
+the specification, control assurance, is in [AssuranceMesh](https://github.com/mfalck/assurancemesh).
+
+## The acceptance criteria
+
+| # | Criterion | Shown by |
+|---|---|---|
+| 1 | Project and contract | `test_1_projects_and_contracts_are_kept_apart` |
+| 2, 3 | Requirement with its source; hierarchy | `test_2_and_3_a_requirement_keeps_its_source_and_can_have_children` |
+| 4 | Interpretation and applicability | `test_4_interpretation_and_applicability_are_apart_from_the_text` |
+| 5 | Mapping to a control | `test_5_to_8_mapping_and_compliance_are_separate_and_need_grounds` |
+| 6 | A specific implementation | AssuranceMesh `test_each_implementation_has_its_own_status`; `test_a_mapping_to_one_implementation_follows_that_one` |
+| 7 | Design, implementation and operation apart | AssuranceMesh `test_the_three_dimensions_are_concluded_apart_and_in_order` |
+| 8 | Evidence on assessments | as 5, and as 7 |
+| 9 | Control finding | AssuranceMesh `test_findings_close_with_evidence_and_acceptance_is_recorded_not_made` |
+| 10–12 | Gap, activities, risk | `test_9_to_12_gap_activity_and_risk` |
+| 13, 14 | Analysis through the adapter; reference kept | `test_13_and_14_risk_analysis_goes_through_the_adapter_and_is_kept` (with a mock) |
+| 15 | Dashboard | `test_15_the_dashboard_lists_what_needs_attention`, `test_dashboard.py` |
+| 16 | Status export | `test_a_whole_flow_over_the_api` |
+| 17 | Earlier versions | `test_17_history_shows_what_was_assessed_on_which_version`; AssuranceMesh `test_what_was_tested_and_concluded_stays_as_it_was` |
+| 18 | Works without RiskMesh | `test_18_contractmesh_works_when_riskmesh_is_down` |
+| 19 | Control assurance does not depend on contracts | AssuranceMesh `test_assurancemesh_does_not_depend_on_contractmesh_or_riskmesh` |
+| 20 | Security controls tested | `test_api.py`, `test_backup_and_project_data.py`; what is missing is in [security.md](security.md) |
+
+## Partly done, or not
+
+| Requirement | State |
+|---|---|
+| ARC-001, section 19: control assurance inside ContractMesh | Deliberately not: a program of its own |
+| UX: navigation between projects, contracts, requirements and so on | No graphical interface; the API's dashboard items have the address of their record |
+| CM-007 project configuration | `settings` is kept but nothing reads it; commencement date and holidays are used |
+| RM-003 control information to RiskMesh | Kept with the request, not sent: RiskMesh's API has no field for it |
+| CA-016, EV-010 history of an implementation and of evidence reviews | In the audit log only |
+| CA-054 finding linked to remediation | Through a gap here that refers to the finding |
+| Assessment assumptions as a field | Written in the rationale or limitations |
+| SEC-006 TLS | By a proxy in front; see [security.md](security.md) |
+| SEC-014 deletion | The audit log and backups keep what was recorded |
+| PostgreSQL | Supported by the code, not run in any test |
+| Correcting a registered evidence reference | Not possible yet; register a new one |
+
+## Next, in order
+
+1. Sign-in with OpenID Connect, and TLS in `serve` or a documented proxy.
+2. Run the tests against PostgreSQL, and a way to migrate a changed column.
+3. Pin CoreMesh by address and checksum: it is not on PyPI, so by name anyone could supply it.
+4. History of evidence reviews and of implementations as records, and correcting an evidence reference.
+5. A graphical interface.
+6. Log successful sign-ins and the caller's address.
+
+## How it is tested
+
+- **Rules** through the service, one test for each acceptance criterion, with invented data only.
+- **The API**: every route has a role, refusals are logged, a whole flow.
+- **Other programs**: mocks for the rules; `test_with_the_real_assurancemesh` runs the two together when AssuranceMesh
+  is installed. It is skipped in CI. RiskMesh's calculation has only been met through the mock here.
+- **Destructive functions**: a project with a record in every table is exported, deleted and restored, and a test
+  fails if a new table is not placed.
+- **CI**: ruff, mypy and pytest on Python 3.10, 3.12, 3.13 and 3.15, and known vulnerabilities in the dependencies.

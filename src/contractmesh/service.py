@@ -9,7 +9,7 @@ a person records the new conclusion.
 
 import contextlib
 import datetime as dt
-from typing import Any, ClassVar, Dict, Iterator, List, Optional, Sequence, Type, TypeVar
+from typing import Any, ClassVar, Dict, Iterator, List, Optional, Sequence, Set, Type, TypeVar
 
 from coremesh import caller as callers
 from coremesh import sql as audit_sql
@@ -19,7 +19,8 @@ from coremesh.errors import AuthenticationError, ConflictError, NotFoundError, P
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from . import deadlines, models
+from . import assurance, db, deadlines, models, project_data
+from . import backup as backups
 from .models import (
     Activity,
     AnalysisRequest,
@@ -28,6 +29,7 @@ from .models import (
     Contract,
     ContractDocument,
     ContractDocumentVersion,
+    ControlSnapshot,
     Customer,
     Evidence,
     Gap,
@@ -45,6 +47,7 @@ from .models import (
 
 T = TypeVar("T", bound=models.Base)
 ROLES = Roles("viewer", "editor", "admin")
+API = "/api/v1"
 APPS = ("riskmesh", "assurancemesh", "contractmesh")
 
 
@@ -459,7 +462,8 @@ class ContractMesh:
                     "risks": list(s.scalars(select(RiskLink).where(RiskLink.requirement_id == r.id)))}
 
     def requirements(self, project: str, kind: Optional[str] = None, owner: Optional[str] = None,
-                     search: Optional[str] = None) -> List[Dict[str, Any]]:
+                     search: Optional[str] = None, contract: Optional[str] = None,
+                     compliance: Optional[str] = None, applicability: Optional[str] = None) -> List[Dict[str, Any]]:
         """The requirements with their current state: version, applicability, mappings, conclusion, deadline."""
         with self.read() as s:
             p = self._project(s, project)
@@ -468,6 +472,12 @@ class ContractMesh:
                 q = q.where(Requirement.kind == kind)
             if owner:
                 q = q.where(Requirement.owner == owner)
+            if contract:
+                q = q.where(Requirement.contract_id == self._by_key(s, Contract, p.id, contract).id)
+            if compliance:
+                one_of(compliance, models.COMPLIANCE, "The compliance")
+            if applicability:
+                one_of(applicability, models.APPLICABILITY, "The applicability")
             out = []
             for r in s.scalars(q):
                 v = self._current_version(s, r.id)
@@ -475,12 +485,15 @@ class ContractMesh:
                     continue
                 a = self._current_applicability(s, r.id)
                 c = self._current_assessment(s, r.id)
+                if (compliance and compliance != (c.conclusion if c else "NOT_ASSESSED")) or (
+                        applicability and applicability != (a.state if a else "NOT_ASSESSED")):
+                    continue
                 maps = list(s.scalars(select(Mapping).where(Mapping.requirement_id == r.id, Mapping.ended.is_(False))))
                 out.append({
                     "requirement": r, "version": v,
                     "applicability": a.state if a else "NOT_ASSESSED",
                     "compliance": c.conclusion if c else "NOT_ASSESSED",
-                    "compliance_on_version": c.version_id == v.id if c else None,
+                    "compliance_on_version": c.version_id == v.id if c else None, "assessment": c,
                     "needs_review": (c.needs_review if c else None) or next((m.needs_review for m in maps
                                                                             if m.needs_review), None),
                     "mappings": len(maps), "coverage": sorted({m.coverage for m in maps}),
@@ -617,27 +630,128 @@ class ContractMesh:
                 assessed_on=_date(assessed_on, "assessed_on") or today(), review_by=_date(review_by, "review_by")))
 
     def control_changed(self, control_id: str, what: str) -> Dict[str, Any]:
-        """A control in AssuranceMesh changed (its assessment, a test, a finding). Flags what rested on it for
-        review, and says which risks in RiskMesh may need reassessing. Changes no conclusion."""
+        """A control (or implementation) in AssuranceMesh changed, as told by hand; see sync_controls. Flags what
+        rests on it for review, and says which risks in RiskMesh may need reassessing. Changes no conclusion."""
         if not (what or "").strip():
             raise ValidationError("Say what changed.")
         with self.write(what) as s:
-            why = f"The control changed: {what}"
-            maps = [m for m in s.scalars(select(Mapping).where(Mapping.ended.is_(False)))
-                    if (m.control or {}).get("id") == control_id]
-            for m in maps:
-                m.needs_review = why
-            flagged = []
-            for rid in {m.requirement_id for m in maps}:
-                c = self._current_assessment(s, rid)
-                if c is not None:
-                    c.needs_review = why
-                    flagged.append(c.id)
-            gaps = [g for g in s.scalars(select(Gap)) if (g.control or {}).get("id") == control_id]
-            risks = [link.risk for link in s.scalars(select(RiskLink)) if link.gap_id in {g.id for g in gaps}
-                     or link.requirement_id in {m.requirement_id for m in maps}]
-            return {"mappings": [m.id for m in maps], "assessments": flagged, "gaps": [g.id for g in gaps],
-                    "risks_to_reassess": risks}
+            snap = s.scalar(select(ControlSnapshot).where(ControlSnapshot.target_id == control_id))
+            if snap is None:
+                snap = ControlSnapshot(target_id=control_id)
+                s.add(snap)
+            snap.changed_on, snap.change = models.now(), what
+            return self._flag_control(s, control_id, f"The control changed: {what}", set())
+
+    def _flag_control(self, s: Session, control_id: str, why: str, assessments: Set[str],
+                      before: Optional[dt.datetime] = None) -> Dict[str, Any]:
+        """Flags the mappings to the control, and the current conclusions on requirements that are mapped to it or
+        name it or one of its `assessments`. With `before`, only what was recorded before then."""
+
+        def flag(x: Any) -> bool:
+            if before is not None and (audit_sql.aware(x.created_at) or before) >= before:
+                return False
+            if why not in (x.needs_review or ""):
+                x.needs_review = f"{x.needs_review}; {why}" if x.needs_review else why
+            return True
+        maps = [m for m in s.scalars(select(Mapping).where(Mapping.ended.is_(False)))
+                if (m.control or {}).get("id") == control_id]
+        mapped = {m.requirement_id for m in maps}
+        named = {c.requirement_id for c in s.scalars(select(ComplianceAssessment))
+                 if any(x.get("id") in assessments | {control_id} for x in c.control_assessments or [])}
+        flagged_maps = [m.id for m in maps if flag(m)]
+        flagged = []
+        for rid in sorted(mapped | named):
+            c = self._current_assessment(s, rid)
+            if c is None or (rid not in mapped and not any(
+                    x.get("id") in assessments | {control_id} for x in c.control_assessments or [])):
+                continue
+            if flag(c):
+                flagged.append(c.id)
+        gaps = {g.id for g in s.scalars(select(Gap)) if (g.control or {}).get("id") == control_id}
+        risks = {link.risk["id"]: link.risk for link in s.scalars(select(RiskLink))
+                 if link.gap_id in gaps or link.requirement_id in mapped | named}
+        return {"mappings": flagged_maps, "assessments": flagged, "gaps": sorted(gaps),
+                "risks_to_reassess": list(risks.values())}
+
+    def _controls_referred_to(self, s: Session, owners: Dict[str, Set[str]]) -> Set[str]:
+        """The controls and implementations something here rests on. `owners`: which of them an assessment is of."""
+        out = {m.control["id"] for m in s.scalars(select(Mapping).where(Mapping.ended.is_(False)))}
+        out |= {g.control["id"] for g in s.scalars(select(Gap).where(Gap.state != "CLOSED")) if g.control}
+        for rid in set(s.scalars(select(ComplianceAssessment.requirement_id))):
+            c = self._current_assessment(s, rid)
+            for x in (c.control_assessments or []) if c else []:
+                out |= owners.get(x["id"], set()) if x.get("type") == "control_assessment" else {x["id"]}
+        return out
+
+    def sync_controls(self, adapter: Any) -> Dict[str, Any]:
+        """Reads the controls' status from AssuranceMesh and flags for review what rests on a control that changed.
+        Changes no conclusion. If AssuranceMesh cannot be reached, nothing is changed and what was last read stays,
+        with its age."""
+        self.need("editor")
+        statuses = adapter.statuses()
+        now = models.now()
+        found: Dict[str, Dict[str, Any]] = {}
+        changed_at: Dict[str, dt.datetime] = {}
+        for status in statuses:
+            for target_id, target in assurance.targets(status).items():
+                found[target_id] = target
+                with contextlib.suppress(KeyError, TypeError, ValueError):
+                    when = dt.datetime.fromisoformat(str(status["changed_at"]).replace("Z", "+00:00"))
+                    changed_at[target_id] = audit_sql.aware(when) or now
+        with self.write("Read from AssuranceMesh") as s:
+            snaps = {x.target_id: x for x in s.scalars(select(ControlSnapshot))}
+            if not found and any(x.status and x.found for x in snaps.values()):
+                raise ConflictError("AssuranceMesh has no controls at all, but had before. Is it the right one? "
+                                    "Nothing was changed.")
+            owners: Dict[str, Set[str]] = {}
+            for target_id, known in [*found.items(), *((i, x.status) for i, x in snaps.items())]:
+                for a in assurance.assessment_ids(known):
+                    owners.setdefault(a, set()).add(target_id)
+            wanted = self._controls_referred_to(s, owners)
+            out: Dict[str, Any] = {"read": len(statuses), "referred_to": len(wanted), "changed": [], "not_found": [],
+                                   "mappings": [], "assessments": [], "gaps": []}
+            risks: Dict[str, Any] = {}
+            for target_id in sorted(wanted):
+                snap, new = snaps.get(target_id), found.get(target_id)
+                if snap is None:
+                    snap = ControlSnapshot(target_id=target_id)
+                    s.add(snap)
+                old, was_found = snap.status, snap.found
+                what: List[str] = []
+                before = None
+                if new is None:
+                    out["not_found"].append(target_id)
+                    if old and was_found:
+                        what = ["it is no longer in AssuranceMesh"]
+                elif old is None:           # read for the first time: what was recorded before its last change?
+                    before = changed_at.get(target_id)
+                    if before is not None:
+                        what = [f"it was changed on {before.date()}, after this was recorded"]
+                else:
+                    what = assurance.changes(old, new)
+                    if not was_found:
+                        what.append("it is in AssuranceMesh again")
+                if what:
+                    text = "; ".join(what)
+                    ids = assurance.assessment_ids(old) | assurance.assessment_ids(new)
+                    flagged = self._flag_control(s, target_id, f"The control changed: {text}", ids, before)
+                    if before is None or flagged["mappings"] or flagged["assessments"]:
+                        snap.changed_on, snap.change = now, text
+                        out["changed"].append({"id": target_id, "label": (new or old or {}).get("label"),
+                                               "what": text})
+                        for key in ("mappings", "assessments", "gaps"):
+                            out[key] = sorted(set(out[key]) | set(flagged[key]))
+                        risks.update({r["id"]: r for r in flagged["risks_to_reassess"]})
+                snap.found, snap.fetched_at = new is not None, now
+                if new is not None:
+                    snap.status = new       # when it is gone, what was last known stays
+            out["risks_to_reassess"] = list(risks.values())
+            return out
+
+    def control_snapshots(self) -> List[ControlSnapshot]:
+        """What AssuranceMesh last said about the controls referred to here, each with when it was read."""
+        with self.read() as s:
+            return list(s.scalars(select(ControlSnapshot).order_by(ControlSnapshot.target_id)))
 
     # -- evidence ---------------------------------------------------------------------------------------------
 
@@ -791,6 +905,17 @@ class ContractMesh:
             self._apply(m, fields, ("name", "date", "days", "day_kind", "reached_on"))
             return m
 
+    def milestones(self, project: str) -> List[Dict[str, Any]]:
+        """The milestones, each with its date (None while the commencement is unknown)."""
+        with self.read() as s:
+            p = self._project(s, project)
+            out = []
+            for m in s.scalars(select(Milestone).where(Milestone.project_id == p.id).order_by(Milestone.key)):
+                due = deadlines.effective(m.date, p.commencement_date, m.days, m.day_kind, p.holidays or [])
+                out.append({"milestone": m, "due": due,
+                            "overdue": bool(due and due < today() and m.reached_on is None)})
+            return out
+
     ACTIVITY_FIELDS = ("description", "gap_ids", "requirement_ids", "milestone_id", "priority", "owner", "start_date",
                        "target_date", "target_days", "target_day_kind", "evidence_ids", "depends_on", "escalate")
 
@@ -889,16 +1014,37 @@ class ContractMesh:
 
     def prepare_analysis(self, project: str, question: str, risks: Sequence[Dict[str, Any]] = (),
                          gap_ids: Sequence[str] = (), control_status: Sequence[Dict[str, Any]] = ()) -> AnalysisRequest:
-        """A request for RiskMesh, kept here until it is sent."""
+        """A request for RiskMesh, kept here until it is sent. The status of the controls concerned is kept with
+        it, as last read from AssuranceMesh, unless given. RiskMesh is not sent it: it has no place for it, and
+        reads the controls from AssuranceMesh itself."""
         with self.write() as s:
             p = self._project(s, project)
             if not (question or "").strip():
                 raise ValidationError("Say what you want to know.")
             for g in gap_ids:
                 self.get(s, Gap, g)
+            control_status = control_status or self._controls_behind(s, p.id, {r["id"] for r in risks}, set(gap_ids))
             return self._new(s, AnalysisRequest(
                 project_id=p.id, question=question.strip(), risks=[ref(r, "A risk", "riskmesh") for r in risks],
                 gap_ids=list(gap_ids), control_status=[dict(c) for c in control_status]))
+
+    @staticmethod
+    def _controls_behind(s: Session, project_id: str, risk_ids: Set[str], gap_ids: Set[str]) -> List[Dict[str, Any]]:
+        """The last known status of the controls behind these gaps, and behind what is linked to these risks."""
+        gaps = {g.id: g for g in s.scalars(select(Gap).where(Gap.project_id == project_id))}
+        ours = set(s.scalars(select(Requirement.id).where(Requirement.project_id == project_id)))
+        links = [x for x in s.scalars(select(RiskLink)) if x.risk["id"] in risk_ids]
+        gap_ids = gap_ids | {x.gap_id for x in links if x.gap_id and x.gap_id in gaps}
+        chosen = [gaps[g] for g in gap_ids if g in gaps]
+        requirements = {x.requirement_id for x in links if x.requirement_id in ours}
+        requirements |= {g.requirement_id for g in chosen if g.requirement_id}
+        wanted = {g.control["id"] for g in chosen if g.control}
+        wanted |= {m.control["id"] for m in s.scalars(select(Mapping).where(Mapping.ended.is_(False)))
+                   if m.requirement_id in requirements}
+        return [{"id": x.target_id, "found": x.found, **(x.status or {}),
+                 "as_of": x.fetched_at.isoformat() if x.fetched_at else None}
+                for x in s.scalars(select(ControlSnapshot).order_by(ControlSnapshot.target_id))
+                if x.target_id in wanted]
 
     def send_analysis(self, request_id: str, adapter: Any) -> AnalysisRequest:
         """Sends a prepared request. If RiskMesh cannot be reached it stays prepared, with the error."""
@@ -940,53 +1086,157 @@ class ContractMesh:
 
     # -- dashboard and export ---------------------------------------------------------------------------------
 
-    def dashboard(self, project: str, within_days: int = 30) -> Dict[str, Any]:
-        """What needs attention. Counts and lists only: no score is made from them."""
-        reqs = self.requirements(project)
-        acts = self.activities(project)
-        gaps = self.gaps(project)
-        evidence = self.evidence(project)
-        soon = today() + dt.timedelta(days=within_days)
+    def dashboard(self, project: str, within_days: int = 30, *, contract: Optional[str] = None,
+                  compliance: Optional[str] = None, owner: Optional[str] = None) -> Dict[str, Any]:
+        """What needs attention. Counts and lists only: no score is made from them. Each item has the address of
+        its record (`href`). With a filter, only the requirements it leaves, and what belongs to them."""
+        reqs = self.requirements(project, owner=owner, contract=contract, compliance=compliance)
+        filtered = bool(contract or compliance or owner)
+        ids = {r["requirement"].id for r in reqs}
+        gaps = [g for g in self.gaps(project) if not filtered or g.requirement_id in ids]
+        gap_ids = {g.id for g in gaps}
+        acts = [a for a in self.activities(project) if not filtered or gap_ids & set(a["activity"].gap_ids or [])
+                or ids & set(a["activity"].requirement_ids or [])]
+        concluded = {i for r in reqs if r["assessment"] for i in r["assessment"].evidence_ids or []}
+        with self.read() as s:
+            p = self._project(s, project)
+            shared = list(s.scalars(select(Evidence)))
+            evidence = [e for e in shared if e.id in concluded or ids & set(e.requirement_ids or [])
+                        or (not filtered and e.project_id == p.id)]
+            maps = [m for m in s.scalars(select(Mapping).where(Mapping.ended.is_(False))) if m.requirement_id in ids]
+            snaps = {x.target_id: x for x in s.scalars(select(ControlSnapshot))}
+            risks = self._risks_to_reassess(s, p.id, ids, gaps, snaps)
+        state = {e.id: self.evidence_state(e) for e in shared}
+        on, soon = today(), today() + dt.timedelta(days=within_days)
         by: Dict[str, Dict[str, int]] = {"compliance": {}, "applicability": {}}
         for r in reqs:
             for key in by:
                 by[key][r[key]] = by[key].get(r[key], 0) + 1
         open_gaps = [g for g in gaps if g.state != "CLOSED"]
+        relevant = [r for r in reqs if r["applicability"] != "NOT_APPLICABLE"]
+        with_evidence = {i for e in evidence for i in e.requirement_ids or []} | {
+            r["requirement"].id for r in reqs if r["assessment"]
+            and (r["assessment"].evidence_ids or r["assessment"].control_assessments)}
 
-        def brief(r: Dict[str, Any]) -> Dict[str, Any]:
-            return {"id": r["requirement"].id, "key": r["requirement"].key, "title": r["requirement"].title}
+        def brief(r: Dict[str, Any], **more: Any) -> Dict[str, Any]:
+            q = r["requirement"]
+            return {"id": q.id, "key": q.key, "title": q.title, "href": f"{API}/requirements/{q.id}", **more}
+
+        def gap(g: Gap, **more: Any) -> Dict[str, Any]:
+            return {"id": g.id, "key": g.key, "href": f"{API}/gaps/{g.id}", **more}
+
+        def activity(a: Dict[str, Any], **more: Any) -> Dict[str, Any]:
+            x = a["activity"]
+            return {"id": x.id, "key": x.key, "href": f"{API}/activities/{x.id}", **more}
+
+        def document(e: Evidence, **more: Any) -> Dict[str, Any]:
+            return {"id": e.id, "title": e.title, "href": f"{API}/evidence/{e.id}", **more}
+
+        def milestone(m: Dict[str, Any]) -> Dict[str, Any]:
+            x = m["milestone"]
+            return {"id": x.id, "key": x.key, "name": x.name, "due": m["due"], "href": f"{API}/milestones/{x.id}"}
+
+        weak = []
+        for r in reqs:
+            if r["compliance"] in ("COMPLIANT", "PARTIALLY_COMPLIANT"):
+                bad = {i: state[i] for i in r["assessment"].evidence_ids or []
+                       if state.get(i) in ("REGISTERED", "INSUFFICIENT", "EXPIRED")}
+                if bad:
+                    weak.append(brief(r, compliance=r["compliance"], evidence=bad))
+        controls = []
+        for target_id in sorted({m.control["id"] for m in maps}):
+            snap = snaps.get(target_id)
+            if snap is None or snap.status is None:
+                why = ["not found in AssuranceMesh" if snap is not None and not snap.found
+                       else "never read from AssuranceMesh"]
+            else:
+                why = assurance.attention(snap.status) if snap.found else ["no longer in AssuranceMesh"]
+            if why:
+                label = (snap.status or {}).get("label") if snap else None
+                controls.append({"id": target_id, "why": why, "label": label or next(
+                    (m.control.get("label") for m in maps if m.control["id"] == target_id), None)})
+        read = [x.fetched_at for i, x in snaps.items() if x.fetched_at and i in {m.control["id"] for m in maps}]
+        marks = [] if filtered else self.milestones(project)       # a milestone is the project's
         return {
             "requirements": len(reqs), **by,
             "without_owner": [brief(r) for r in reqs if not r["requirement"].owner],
-            "without_control": [brief(r) for r in reqs if r["mappings"] == 0
-                                and r["applicability"] not in ("NOT_APPLICABLE",)],
+            "without_control": [brief(r) for r in relevant if r["mappings"] == 0],
             "not_assessed": [brief(r) for r in reqs if r["compliance"] == "NOT_ASSESSED"],
             "assessed_on_an_older_version": [brief(r) for r in reqs if r["compliance_on_version"] is False],
-            "to_review": [{**brief(r), "why": r["needs_review"]} for r in reqs if r["needs_review"]],
-            "deadlines_soon": [{**brief(r), "deadline": r["deadline"]} for r in reqs
-                               if r["deadline"] and today() <= r["deadline"] <= soon],
-            "deadlines_passed": [{**brief(r), "deadline": r["deadline"]} for r in reqs
-                                 if r["deadline"] and r["deadline"] < today()
+            "to_review": [brief(r, why=r["needs_review"]) for r in reqs if r["needs_review"]],
+            "reviews_overdue": [brief(r, review_by=r["assessment"].review_by) for r in reqs if r["assessment"]
+                                and r["assessment"].review_by and r["assessment"].review_by < on],
+            "deadlines_soon": [brief(r, deadline=r["deadline"]) for r in reqs
+                               if r["deadline"] and on <= r["deadline"] <= soon],
+            "deadlines_passed": [brief(r, deadline=r["deadline"]) for r in reqs
+                                 if r["deadline"] and r["deadline"] < on
                                  and r["compliance"] not in ("COMPLIANT", "NOT_APPLICABLE")],
             "undated_deadlines": [brief(r) for r in reqs if r["requirement"].deadline_days is not None
                                   and r["deadline"] is None],
+            "milestones_soon": [milestone(m) for m in marks if m["due"] and on <= m["due"] <= soon
+                                and m["milestone"].reached_on is None],
+            "milestones_passed": [milestone(m) for m in marks if m["overdue"]],
+            "undated_milestones": [milestone(m) for m in marks if m["due"] is None],
             "open_gaps": {sev: sum(1 for g in open_gaps if g.severity == sev) for sev in models.SEVERITY},
-            "gaps_past_target": [{"id": g.id, "key": g.key, "target_date": g.target_date} for g in open_gaps
-                                 if g.target_date and g.target_date < today()],
-            "activities_overdue": [{"id": a["activity"].id, "key": a["activity"].key, "due": a["due"]}
-                                   for a in acts if a["overdue"]],
-            "activities_blocked": [{"id": a["activity"].id, "key": a["activity"].key,
-                                    "why": a["activity"].blocked_reason} for a in acts
+            "gaps_past_target": [gap(g, target_date=g.target_date) for g in open_gaps
+                                 if g.target_date and g.target_date < on],
+            "activities_overdue": [activity(a, due=a["due"]) for a in acts if a["overdue"]],
+            "activities_blocked": [activity(a, why=a["activity"].blocked_reason) for a in acts
                                    if a["activity"].state == "BLOCKED"],
-            "activities_not_verified": [{"id": a["activity"].id, "key": a["activity"].key} for a in acts
-                                        if a["activity"].state == "IMPLEMENTED"],
-            "escalate": [{"id": a["activity"].id, "key": a["activity"].key} for a in acts
+            "activities_not_verified": [activity(a) for a in acts if a["activity"].state == "IMPLEMENTED"],
+            "escalate": [activity(a) for a in acts
                          if a["activity"].escalate and a["activity"].state not in ("VERIFIED", "CLOSED")],
-            "evidence_expired": [{"id": e.id, "title": e.title, "expires": e.expires} for e in evidence
-                                 if self.evidence_state(e) == "EXPIRED"],
-            "evidence_expiring": [{"id": e.id, "title": e.title, "expires": e.expires} for e in evidence
-                                  if e.expires and today() <= e.expires <= soon],
+            "without_evidence": [brief(r) for r in relevant if r["requirement"].id not in with_evidence],
+            "concluded_on_weak_evidence": weak,
+            "evidence_not_reviewed": [document(e) for e in evidence if state[e.id] == "REGISTERED"],
+            "evidence_insufficient": [document(e, why=e.limitations) for e in evidence
+                                      if state[e.id] == "INSUFFICIENT"],
+            "evidence_expired": [document(e, expires=e.expires) for e in evidence if state[e.id] == "EXPIRED"],
+            "evidence_expiring": [document(e, expires=e.expires) for e in evidence
+                                  if e.expires and on <= e.expires <= soon],
+            "controls_to_review": controls,
+            "controls_as_of": min(read) if read else None,          # None: AssuranceMesh was never read
+            "risks_to_reassess": risks,
         }
+
+    def _risks_to_reassess(self, s: Session, project_id: str, requirement_ids: Set[str], gaps: Sequence[Gap],
+                           snaps: Dict[str, ControlSnapshot]) -> List[Dict[str, Any]]:
+        """The linked risks for which something changed after RiskMesh last answered about them, or that it never
+        was asked about. A pointer for a person: it says nothing about the size of the risk."""
+        answered: Dict[str, dt.datetime] = {}
+        for a in s.scalars(select(AnalysisRequest).where(AnalysisRequest.project_id == project_id,
+                                                         AnalysisRequest.state == "ANSWERED")):
+            when = audit_sql.aware(a.answered_at)
+            missing = (a.result or {}).get("not_in_riskmesh") or []
+            for r in a.risks or []:
+                if when and r["id"] not in missing:
+                    answered[r["id"]] = max(when, answered.get(r["id"], when))
+        by_id = {g.id: g for g in gaps}
+        out: Dict[str, Dict[str, Any]] = {}
+        for link in s.scalars(select(RiskLink)):
+            g = by_id.get(link.gap_id or "")
+            if g is None and link.requirement_id not in requirement_ids:
+                continue
+            seen: List[Any] = []
+            controls = {g.control["id"]} if g and g.control else set()
+            for rid in {link.requirement_id, g.requirement_id if g else None} & requirement_ids:
+                rows: List[Any] = list(s.scalars(select(Mapping).where(Mapping.requirement_id == rid,
+                                                                       Mapping.ended.is_(False))))
+                controls |= {m.control["id"] for m in rows}
+                rows.append(self._current_assessment(s, str(rid)))
+                seen += [(x.updated_at, x.needs_review) for x in rows if x is not None and x.needs_review]
+            seen += [(snaps[i].changed_on, f"The control changed: {snaps[i].change}") for i in controls
+                     if i in snaps and snaps[i].changed_on]
+            if g and g.state == "CLOSED":
+                seen.append((g.updated_at, f"Gap {g.key} was closed"))
+            last = answered.get(link.risk["id"])
+            why = {text for when, text in seen if last is None or (audit_sql.aware(when) or last) > last}
+            if last is None:
+                why.add("RiskMesh has not answered about it")
+            if why:
+                item = out.setdefault(link.risk["id"], {"risk": link.risk, "why": set(), "analysed": last})
+                item["why"] |= why
+        return [{**x, "why": sorted(x["why"])} for x in out.values()]
 
     EXPORT_COLUMNS = ("key", "title", "kind", "category", "contract", "parent", "owner", "priority", "version",
                       "source", "applicability", "compliance", "compliance_on_current_version", "mappings",
@@ -1018,6 +1268,50 @@ class ContractMesh:
                          "coverage": "/".join(r["coverage"]), "deadline": r["deadline"],
                          "open_gaps": open_gaps.get(req.id, 0), "needs_review": r["needs_review"]})
         return rows
+
+    # -- a project's data, whole; backup and restore ------------------------------------------------------------
+
+    def export_project(self, project: str) -> Dict[str, Any]:
+        """Everything recorded about a project, with its history, as plain data."""
+        with self.read() as s:
+            out = project_data.export(s, self._project(s, project))
+        self.record_event("EXPORT", "project", out["records"]["projects"][0]["id"], {
+            "format": "json", "records": sum(len(x) for x in out["records"].values())})
+        return out
+
+    def delete_project(self, project: str, confirm: str, reason: str) -> Dict[str, int]:
+        """Deletes an archived project and its whole history. Cannot be undone, except from a backup. The audit
+        log keeps its entries about the project, with what they say."""
+        self.need("admin")
+        if not (reason or "").strip():
+            raise ValidationError("Say why the project is deleted.")
+        with self.write(reason) as s:
+            p = self._project(s, project)
+            if not p.archived:
+                raise ConflictError("Archive the project first; only an archived project can be deleted.")
+            if confirm != p.key:
+                raise ValidationError(f"Repeat the project's key ({p.key}) to confirm.")
+            project_id, key = p.id, p.key
+            counts = project_data.remove(s, p)
+            audit_sql.append(s, models.AUDIT_LOG, "DELETE", "Project", project_id, {"key": key, "records": counts})
+            return counts
+
+    def backup(self, target: str) -> Dict[str, Any]:
+        self.need("admin")
+        out = backups.backup(self.sessions, target)
+        self.record_event("BACKUP", "database", None, {"audit_entries": out["audit_entries"]})
+        return out
+
+    def restore(self, source: str, replace: bool = False) -> Dict[str, Any]:
+        """Every API token is revoked: one revoked after the backup was made would otherwise be valid again."""
+        self.need("admin")
+        out = backups.restore(self.sessions, source, db.prepare, replace)
+        self.record_event("RESTORE", "database", None, {"audit_entries": out["audit_entries"]})
+        with self.write("Restored from a backup") as s:
+            valid = list(s.scalars(select(models.ApiToken).where(models.ApiToken.revoked.is_(False))))
+            for t in valid:
+                t.revoked = True
+        return {**out, "tokens_revoked": len(valid)}
 
     # -- tokens -----------------------------------------------------------------------------------------------
 
