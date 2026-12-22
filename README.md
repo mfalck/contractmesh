@@ -1,0 +1,106 @@
+# ContractMesh
+
+What are we contractually required to do, which controls support it, what shows that they work, and
+what is missing? ContractMesh keeps a contract's requirements, their interpretation and applicability,
+the mapping to controls, compliance conclusions with their evidence, gaps, remediation activities and
+deadlines.
+
+It is one of three programs that call each other over their APIs, with a shared library:
+
+| Program | Owns |
+|---|---|
+| **ContractMesh** | contracts, requirements, compliance, gaps, activities, suppliers, services, customers |
+| **AssuranceMesh** | controls, their implementations, tests, findings and assurance reports |
+| **RiskMesh** | risks, their analysis and calculations |
+| CoreMesh (library) | audit chain, sign-in, HTTP guards, correlation ids |
+
+ContractMesh works on its own. When RiskMesh or AssuranceMesh is not there, what it has from them is
+shown as it was, and a request for analysis is kept until it can be sent.
+
+## What it will not do for you
+
+- **Compliance is never inferred.** A mapping to a control says how far the control should cover a
+  requirement; it concludes nothing. A conclusion is a person's, with its rationale, and `COMPLIANT`
+  must name the evidence or control assessments it rests on.
+- **What was assessed stays as it was.** A requirement's new wording is a new version; the assessments
+  of the earlier one are kept and flagged for review. Assessments, applicability decisions and mappings
+  cannot be changed or deleted afterwards, only replaced.
+- **A gap is not a risk, and a done activity does not close a gap.** A gap is linked to a risk in
+  RiskMesh when that is justified. It is closed against its closure criteria, with evidence.
+  Implemented and verified are separate states, for gaps and activities alike.
+- **No scores.** The dashboard counts and lists; it makes no number out of gaps.
+- **No documents.** Evidence is a reference to where the approved copy is kept.
+
+## Install and start
+
+```powershell
+py -m pip install -e ".[dev]"
+py -m contractmesh.cli project add OUT-1 "Outsourcing" --commencement 2026-01-05
+py -m contractmesh.cli requirement add OUT-1 SEC-4.2 "Daily backup" --text "The supplier backs up customer data daily." --source "Appendix 7, 4.2" --days 30 --working-days
+py -m contractmesh.cli dashboard OUT-1
+py -m contractmesh.cli export OUT-1 --out status.csv
+```
+
+The database is `contractmesh.db` in the current folder, readable only by you; set `CONTRACTMESH_DB` for
+another file, or a PostgreSQL address (`postgresql+psycopg://...`, with the `postgres` extra).
+
+### The API
+
+```powershell
+py -m contractmesh.cli token create riskmesh --role viewer      # for RiskMesh, shown once
+py -m contractmesh.cli token create me --role admin
+py -m contractmesh.cli serve                                    # http://127.0.0.1:8100/api/v1
+```
+
+Callers send `Authorization: Bearer cm_...`. Roles: **viewer** reads, **editor** also changes, **admin**
+also reads the audit log and manages tokens. A route that does not say which role it needs is refused
+(a test checks there is none). `serve --no-login` is for one person on this computer and is refused for
+any other host.
+
+Another application can name the user it acts for in `X-On-Behalf-Of`, and a reason in
+`X-Change-Reason`; the audit log keeps both, with the caller and the `X-Correlation-ID` (made if not
+given, and sent back).
+
+### RiskMesh
+
+```powershell
+$env:CONTRACTMESH_RISKMESH_URL = "https://riskmesh.example"
+$env:CONTRACTMESH_RISKMESH_TOKEN = "<a RiskMesh API token with the role viewer>"
+```
+
+An analysis request is prepared in ContractMesh, sent to RiskMesh, and its answer kept as it was: the
+run, its method and version, and the figures of the risks asked about. RiskMesh calculates; ContractMesh
+does not. With RiskMesh as it is today, a request runs RiskMesh's residual analysis
+(`POST /api/simulations`) and reads the run back (`GET /api/runs/{id}`).
+
+RiskMesh reads the suppliers, services and customers from ContractMesh
+(`GET /api/v1/suppliers?changed_since=...`).
+
+## Relative deadlines
+
+A requirement or activity can be due a number of calendar or working days after the project's
+commencement date. Working days skip weekends and the project's `holidays`. While the commencement date
+is not known, such a deadline has no date and the dashboard lists it.
+
+## Security
+
+- Every change, and every refused request and export, is in an audit log whose entries are chained by
+  hash (`contractmesh verify-audit`), written in the same transaction as the change.
+- API tokens are kept as SHA-256 hashes, expire (90 days by default) and can be revoked.
+- A CSV cell that starts with `=`, `+`, `-` or `@` is written with a `'` before it, so a spreadsheet does
+  not run it as a formula.
+- The HTTP guards are CoreMesh's: security headers, a body limit, and without login, the host check
+  against DNS rebinding.
+
+See [SECURITY.md](SECURITY.md) to report a vulnerability.
+
+## Moving from RiskMesh
+
+`contractmesh import-riskmesh <export.json>` shows which suppliers, services, customers and agreements a
+RiskMesh export would add, and what stays in RiskMesh (redundancy, failover, outage cost, impact tolerance);
+`--apply` adds them with RiskMesh's ids. Try it on a copy of the database first. See CoreMesh's
+`docs/architecture.md`, section 6.1, for the whole move.
+
+## Licence
+
+Apache-2.0.

@@ -1,0 +1,49 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "contractmesh"
+version = "0.1.0"
+description = "Contractual obligations, compliance assessments, gaps and remediation, with RiskMesh for risk"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.10"
+dependencies = [
+    "coremesh[sql,http]>=0.1,<0.2",
+    "sqlalchemy>=2.0",
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+    "httpx>=0.27",
+]
+
+[project.optional-dependencies]
+postgres = ["psycopg[binary]>=3.2"]
+dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.10"]
+
+[project.scripts]
+contractmesh = "contractmesh.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+contractmesh = ["py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "RUF"]
+ignore = ["UP006", "UP007", "UP035", "UP045", "B008", "RUF001", "RUF002", "RUF003"]
+
+[tool.mypy]
+packages = ["contractmesh"]
+mypy_path = "src"
+python_version = "3.10"
+ignore_missing_imports = true
+warn_unused_ignores = true
