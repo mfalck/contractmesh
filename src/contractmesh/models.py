@@ -377,6 +377,22 @@ class Activity(Audited, Base):
     blocked_reason: Mapped[Optional[str]] = mapped_column(Text)
 
 
+# -- controls, in AssuranceMesh ------------------------------------------------------------------------------
+
+class ControlSnapshot(Audited, Base):
+    """What AssuranceMesh last said about a control or implementation that something here refers to. A copy to
+    compare with and to show with its age, never a record of our own: so it is not in the audit log. What
+    follows from a change (a record flagged for review) is."""
+    __tablename__ = "control_snapshots"
+    __audited__ = False
+    target_id: Mapped[str] = mapped_column(String(80), unique=True)
+    status: Mapped[Optional[Dict[str, Any]]] = mapped_column()            # see assurance.targets
+    found: Mapped[bool] = mapped_column(Boolean, default=True)
+    fetched_at: Mapped[Optional[dt.datetime]] = mapped_column()
+    changed_on: Mapped[Optional[dt.datetime]] = mapped_column()           # when a change was last seen
+    change: Mapped[Optional[str]] = mapped_column(Text)
+
+
 # -- risks, in RiskMesh -------------------------------------------------------------------------------------
 
 class RiskLink(Audited, Base):
@@ -418,3 +434,4 @@ class ApiToken(Audited, Base):
 
 
 SECRET_FIELDS = ("token_hash",)
+OWN_TABLES = {"projects", "requirements", "api_tokens", "audit_log"}    # what tells a backup as ours

@@ -61,6 +61,18 @@ Another application can name the user it acts for in `X-On-Behalf-Of`, and a rea
 `X-Change-Reason`; the audit log keeps both, with the caller and the `X-Correlation-ID` (made if not
 given, and sent back).
 
+### AssuranceMesh
+
+```powershell
+$env:CONTRACTMESH_ASSURANCEMESH_URL = "https://assurancemesh.example"
+$env:CONTRACTMESH_ASSURANCEMESH_TOKEN = "<an AssuranceMesh API token with the role viewer>"
+py -m contractmesh.cli sync
+```
+
+`sync` reads the controls' status and flags the mappings and conclusions that rest on a control that changed. It changes
+no conclusion. Run it regularly, e.g. daily with the Task Scheduler: between two runs, a control that failed is not seen
+here. The dashboard shows when the controls were last read.
+
 ### RiskMesh
 
 ```powershell
@@ -76,11 +88,33 @@ does not. With RiskMesh as it is today, a request runs RiskMesh's residual analy
 RiskMesh reads the suppliers, services and customers from ContractMesh
 (`GET /api/v1/suppliers?changed_since=...`).
 
+## A project's data
+
+```powershell
+py -m contractmesh.cli project export OUT-1 --out out-1.json
+py -m contractmesh.cli project archive OUT-1
+py -m contractmesh.cli project delete OUT-1 --confirm OUT-1 --reason "The contract ended"
+```
+
+The export has every record with its history. Deleting cannot be undone, except from a backup, and **the audit log still
+holds what was recorded**: see [docs/security.md](docs/security.md).
+
 ## Relative deadlines
 
 A requirement or activity can be due a number of calendar or working days after the project's
 commencement date. Working days skip weekends and the project's `holidays`. While the commencement date
 is not known, such a deadline has no date and the dashboard lists it.
+
+## Backup and restore
+
+```powershell
+py -m contractmesh.cli backup D:\backup\contractmesh-2026-12-22.db
+py -m contractmesh.cli restore D:\backup\contractmesh-2026-12-22.db --replace
+```
+
+A backup can be made while the program runs. It is checked, and never replaces a file. A restore checks it again, keeps
+the database that was there beside the new one, and revokes every API token: one revoked since the backup would otherwise
+be valid again. Backups are not encrypted. For PostgreSQL, use `pg_dump` and `pg_restore`.
 
 ## Security
 
@@ -92,7 +126,9 @@ is not known, such a deadline has no date and the dashboard lists it.
 - The HTTP guards are CoreMesh's: security headers, a body limit, and without login, the host check
   against DNS rebinding.
 
-See [SECURITY.md](SECURITY.md) to report a vulnerability.
+See [docs/security.md](docs/security.md) for what is not covered, with an assessment against MVSP, and
+[SECURITY.md](SECURITY.md) to report a vulnerability. The design is in [docs/architecture.md](docs/architecture.md), and
+what is and is not implemented in [docs/status.md](docs/status.md).
 
 ## Moving from RiskMesh
 

@@ -14,5 +14,10 @@
   milestones and activities with implementation and verification apart; deadlines in calendar or
   working days from the commencement date.
 - Risk links and analysis requests to RiskMesh through an adapter, with a mock.
+- `sync`: reads the controls from AssuranceMesh and flags the mappings and conclusions that rest on one that changed.
+- Backup and restore of a SQLite database; a project exported whole as JSON, or deleted by an administrator.
+- On the dashboard: milestones, missing and weak evidence, overdue reviews, controls to review and risks to reassess, with
+  filters and the address of each record.
+- An analysis request keeps the control status it was prepared with.
 - A dashboard, a CSV status overview, an API (`/api/v1`) with tokens and roles, and a command line.
 - An audit log with a hash chain (CoreMesh), with the caller, the user acted for and the correlation id.

@@ -101,7 +101,7 @@ class RiskMeshMock:
         report = self.runs.get(remote_id or "")
         if report is None:
             return None
-        ids = [r["id"] for r in report["risks"]]
+        ids = [r["id"] for r in report["risks"]] if risk_ids is None else risk_ids
         return {**figures_for(report, ids), "invented": True}
 
     def risk(self, risk_id: str) -> Optional[Dict[str, Any]]:
@@ -122,7 +122,7 @@ class RiskMeshHttp:
     def submit(self, request: Any) -> str:
         ids = [r["id"] for r in request.risks or []]
         report = _call(self.client, "POST", "/api/simulations", self.correlation_id,
-                       json={"engine": self.engine, "residual": True, "label": "ContractMesh analysis"})
+                       json={"engine": self.engine, "residual": True, "label": f"ContractMesh request {request.id}"})
         if not isinstance(report, dict) or not (report.get("run") or {}).get("id"):
             raise Unavailable("RiskMesh did not answer with a run.")
         run_id = str(report["run"]["id"])
@@ -154,6 +154,11 @@ class AssuranceMeshMock:
             raise Unavailable("AssuranceMesh (mock) is switched off.")
         return self.controls.get(control_id)
 
+    def statuses(self) -> List[Dict[str, Any]]:
+        if not self.available:
+            raise Unavailable("AssuranceMesh (mock) is switched off.")
+        return list(self.controls.values())
+
 
 class AssuranceMeshHttp:
     """AssuranceMesh over its API (/api/v1)."""
@@ -165,8 +170,11 @@ class AssuranceMeshHttp:
     def control(self, control_id: str) -> Optional[Dict[str, Any]]:
         return _get(self.client, f"/api/v1/controls/{control_id}/status", correlation_id=self.correlation_id)
 
-    def changed_controls(self, since: Optional[str]) -> List[Dict[str, Any]]:
-        """Controls whose status changed since then (pull; AssuranceMesh does not call ContractMesh)."""
-        found = _get(self.client, "/api/v1/controls/status", params={"changed_since": since} if since else None,
-                     correlation_id=self.correlation_id)
-        return list(found or [])
+    def statuses(self) -> List[Dict[str, Any]]:
+        """Every control's status (pull; AssuranceMesh does not call ContractMesh). All of them, not those
+        changed since: a review becomes overdue without anything being changed."""
+        found = _get(self.client, "/api/v1/controls/status", correlation_id=self.correlation_id)
+        if not isinstance(found, list) or not all(
+                isinstance(x, dict) and isinstance(x.get("control"), dict) and x["control"].get("id") for x in found):
+            raise Unavailable(f"{self.client.base_url} did not answer with a list of controls.")
+        return found
