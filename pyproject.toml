@@ -13,7 +13,7 @@ dependencies = [
     # by address and checksum: CoreMesh is not on PyPI, where anyone could take the name
     "coremesh[sql,http] @ https://github.com/mfalck/coremesh/releases/download/v0.1.0/coremesh-0.1.0-py3-none-any.whl#sha256=8604d2bf93f2f3e4e6a178ee6d37a1867a5f653e35b11c509a7af9fe809ab06a",
     "sqlalchemy>=2.0",
-    "fastapi>=0.115",
+    "fastapi>=0.162.5",
     "uvicorn>=0.30",
     "httpx>=0.27",
 ]
