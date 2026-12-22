@@ -44,10 +44,9 @@ the specification, control assurance, is in [AssuranceMesh](https://github.com/m
 
 1. Sign-in with OpenID Connect, and TLS in `serve` or a documented proxy.
 2. Run the tests against PostgreSQL, and a way to migrate a changed column.
-3. Pin CoreMesh by address and checksum: it is not on PyPI, so by name anyone could supply it.
-4. History of evidence reviews and of implementations as records, and correcting an evidence reference.
-5. A graphical interface.
-6. Log successful sign-ins and the caller's address.
+3. History of evidence reviews and of implementations as records, and correcting an evidence reference.
+4. A graphical interface.
+5. Log successful sign-ins and the caller's address.
 
 ## How it is tested
 

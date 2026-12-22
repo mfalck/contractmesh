@@ -39,7 +39,7 @@ the program: they are the operator's.
 | 2.3 Security headers | Yes | CSP, no framing, no caching |
 | 2.4 Password policy | Not applicable | There are no passwords |
 | 2.5 Security libraries | Yes | SQLAlchemy and FastAPI |
-| 2.6 Dependency patching | Partly | Known vulnerabilities are looked up on each push and weekly; versions are not pinned |
+| 2.6 Dependency patching | Partly | Known vulnerabilities are looked up on each push and weekly; only CoreMesh is pinned, by checksum |
 | 2.7 Logging | Partly | Changes, exports and refused requests are logged. Successful sign-ins are not, an address is only kept for refusals, and changed wording is in the log |
 | 2.8 Encryption | Partly | In transit to other programs; not of the database or backups |
 | 3.1 List of data | Yes | Below |

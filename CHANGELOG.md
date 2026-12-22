@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Security
+
+- CoreMesh is installed by address and checksum, not by its name, which anyone could take on PyPI.
+
 ### Added
 
 - Projects, contracts, contract documents and their versions; suppliers, services, customers and
