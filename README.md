@@ -10,12 +10,13 @@ It is one of three programs that call each other over their APIs, with a shared 
 | Program | Owns |
 |---|---|
 | **ContractMesh** | contracts, requirements, compliance, gaps, activities, suppliers, services, customers |
-| **AssuranceMesh** | controls, their implementations, tests, findings and assurance reports |
-| **RiskMesh** | risks, their analysis and calculations |
-| CoreMesh (library) | audit chain, sign-in, HTTP guards, correlation ids |
+| [AssuranceMesh](https://github.com/mfalck/assurancemesh) | controls, their implementations, tests, assessments, findings and assurance reports |
+| [RiskMesh](https://github.com/mfalck/riskmesh) | risks, a control's effect on them, and the calculations |
+| [CoreMesh](https://github.com/mfalck/coremesh) (library) | audit chain, API tokens and roles, HTTP guards, correlation ids |
 
 ContractMesh works on its own. When RiskMesh or AssuranceMesh is not there, what it has from them is
-shown as it was, and a request for analysis is kept until it can be sent.
+shown as it was, and a request for analysis is kept until it can be sent. How to run them together:
+[CoreMesh's guide](https://github.com/mfalck/coremesh/blob/main/docs/running-together.md).
 
 ## What it will not do for you
 
@@ -128,8 +129,8 @@ run, its method and version, and the figures of the risks asked about. RiskMesh 
 does not. With RiskMesh as it is today, a request runs RiskMesh's residual analysis
 (`POST /api/simulations`) and reads the run back (`GET /api/runs/{id}`).
 
-RiskMesh reads the suppliers, services and customers from ContractMesh
-(`GET /api/v1/suppliers?changed_since=...`).
+RiskMesh reads the suppliers, services, customers and agreements from ContractMesh (`riskmesh sync`, with a token of
+role viewer), and then refuses changes to them there. They are recorded here, over the API.
 
 ## A project's data
 

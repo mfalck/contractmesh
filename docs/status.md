@@ -54,7 +54,8 @@ the specification, control assurance, is in [AssuranceMesh](https://github.com/m
 - **Rules** through the service, one test for each acceptance criterion, with invented data only.
 - **The API**: every route has a role, refusals are logged, a whole flow.
 - **Other programs**: mocks for the rules; `test_with_the_real_assurancemesh` runs the two together when AssuranceMesh
-  is installed. It is skipped in CI. RiskMesh's calculation has only been met through the mock here.
+  is installed. It is skipped in CI. In the tests here RiskMesh's calculation is only met through the mock. On 22 December
+  2026 the three programs were run together by hand over HTTP, with invented data: a real analysis was asked for and kept.
 - **Destructive functions**: a project with a record in every table is exported, deleted and restored, and a test
   fails if a new table is not placed.
 - **CI**: ruff, mypy and pytest on Python 3.10, 3.12, 3.13 and 3.15, and known vulnerabilities in the dependencies.
