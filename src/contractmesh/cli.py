@@ -8,6 +8,7 @@ Settings come from the environment:
   CONTRACTMESH_RISKMESH_TOKEN  a RiskMesh API token for ContractMesh (role viewer)
   CONTRACTMESH_ASSURANCEMESH_URL    AssuranceMesh's address
   CONTRACTMESH_ASSURANCEMESH_TOKEN  an AssuranceMesh API token for ContractMesh (role viewer)
+  CONTRACTMESH_OIDC_...        single sign-on for `serve`, see contractmesh/sso.py
 """
 
 import argparse
@@ -35,6 +36,13 @@ def database_url() -> str:
 
 def open_service(user: Optional[str] = None) -> ContractMesh:
     return ContractMesh(db.open_database(database_url()), actor=user or _login_name())
+
+
+def sso_settings() -> Any:
+    """Single sign-on from the environment, or None. A setting that cannot be used stops the program."""
+    from .service import ROLES
+    from .sso import from_environment
+    return from_environment(os.environ, ROLES)
 
 
 def riskmesh_adapter() -> Any:
@@ -235,13 +243,15 @@ def _run(args: argparse.Namespace) -> int:
         if args.no_login and not is_local(args.host):
             print("--no-login only on this computer (127.0.0.1 or localhost).", file=sys.stderr)
             return 1
-        if not args.no_login and cm.count(models.ApiToken) == 0:
+        sso = None if args.no_login else sso_settings()
+        if not args.no_login and sso is None and cm.count(models.ApiToken) == 0:
             print("There is no API token yet: make one with `contractmesh token create <name> --role admin`, "
-                  "or run with --no-login on this computer.", file=sys.stderr)
+                  "set up single sign-on (CONTRACTMESH_OIDC_ISSUER), or run with --no-login on this computer.",
+                  file=sys.stderr)
             return 1
         import uvicorn
         uvicorn.run(create_app(cm, open_without_token=args.no_login, riskmesh=riskmesh_adapter(),
-                               assurancemesh=assurancemesh_adapter(), docs=args.docs),
+                               assurancemesh=assurancemesh_adapter(), docs=args.docs, sso=sso),
                     host=args.host, port=args.port, server_header=False)
         return 0
     if args.command == "token":

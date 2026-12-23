@@ -1,7 +1,7 @@
 """The API: deny by default, tokens and roles, the audit of who, correlation ids and the CSV export."""
 
 import pytest
-from conftest import CONTROL, RISK
+from conftest import CONTROL, RISK, api_routes
 from coremesh.authorization import Roles
 from fastapi.testclient import TestClient
 
@@ -19,13 +19,9 @@ def bearer(token):
 
 
 def test_every_route_says_which_role_it_needs(cm):
-    app = create_app(cm)
-    unmarked = []
-    for route in app.routes:
-        path = getattr(route, "path", "")
-        if path.startswith("/api/") and Roles.required(route.endpoint) is None:
-            unmarked.append(path)
-    assert unmarked == []
+    routes = [(path, endpoint) for path, endpoint in api_routes(create_app(cm)) if path.startswith("/api/")]
+    assert len(routes) > 40
+    assert [path for path, endpoint in routes if Roles.required(endpoint) is None] == []
 
 
 def test_without_a_valid_token_nothing_is_answered_and_the_refusal_is_audited(cm, tokens):
@@ -121,3 +117,28 @@ def test_tokens_are_kept_as_hashes(cm):
         stored = s.query(ApiToken).one()
     assert token not in str(vars(stored)) and stored.token_hash == cm.token_hash(token)
     assert "***" in str(cm.audit_log(entity_type="ApiToken")[0]["changes"]["token_hash"])
+
+
+def test_an_analysis_request_tells_riskmesh_its_control_status_and_an_older_riskmesh_is_asked_without(cm):
+    import json
+    from types import SimpleNamespace
+
+    import httpx
+    sent = []
+
+    def answer(older):
+        def handle(request):
+            body = json.loads(request.content)
+            sent.append(body)
+            if older and "request" in body:
+                return httpx.Response(422, json={"detail": "Extra inputs are not permitted"})
+            return httpx.Response(200, json={"run": {"id": "run-1"}})
+        return handle
+    request = SimpleNamespace(id="req-1", risks=[RISK], question="Covered?", control_status=[{"id": CONTROL["id"]}])
+    for older in (False, True):
+        client = httpx.Client(base_url="https://riskmesh.example.invalid", transport=httpx.MockTransport(answer(older)))
+        rm = adapters.RiskMeshHttp("https://riskmesh.example.invalid", "rm_invented", client=client)
+        assert rm.submit(request) == "run-1" and rm.status_sent is (not older)
+    assert sent[0]["request"] == {"app": "contractmesh", "id": "req-1", "question": "Covered?",
+                                  "control_status": [{"id": CONTROL["id"]}]}
+    assert "request" not in sent[-1]

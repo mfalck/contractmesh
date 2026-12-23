@@ -5,7 +5,7 @@
 | Risk | What is done | What is left |
 |---|---|---|
 | Someone else reads the database file | A new SQLite file, a backup and an export are readable by their owner only | The files are not encrypted: use disk encryption |
-| A caller without rights reads or changes | API tokens kept as hashes, with expiry; a role on every route, or it is refused | Tokens belong to programs or people; there is no sign-in with a password or an identity provider yet |
+| A caller without rights reads or changes | API tokens kept as hashes, with expiry; a role on every route, or it is refused; single sign-on (OpenID Connect) gives people a session of at most 24 hours, with the role from their claims | There are no local users or passwords; someone closed at the identity provider keeps a session until it runs out |
 | Tokens or data are read on the network | Calls to other programs need https, except to this computer | `serve` itself speaks http: put a proxy with TLS in front of it before others use it |
 | A conclusion is changed afterwards | It cannot be changed, only replaced; every change is in the audit log | Someone with the database file can remove the newest entries of the log unseen: note the head hash from `backup` elsewhere |
 | A restored backup makes a revoked token valid | Every token is revoked by a restore | New tokens must be made |

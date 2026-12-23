@@ -11,6 +11,16 @@ ASSESSMENT = {"app": "assurancemesh", "type": "control_assessment", "id": "asm-7
 RISK = {"app": "riskmesh", "type": "risk", "id": "risk-42", "label": "Loss of customer data"}
 
 
+def api_routes(app):
+    """(path, endpoint) of every route, also those in included routers (FastAPI 0.165 keeps them nested)."""
+    for route in app.routes:
+        nested = getattr(route, "effective_route_contexts", None)
+        if nested is not None:
+            yield from ((c.path, c.endpoint) for c in nested())
+        else:
+            yield getattr(route, "path", ""), getattr(route, "endpoint", None)
+
+
 @pytest.fixture
 def cm(tmp_path):
     return ContractMesh(db.open_database(f"sqlite:///{tmp_path / 'cm.db'}"), actor="tester")

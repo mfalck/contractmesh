@@ -60,7 +60,8 @@ def test_an_export_holds_every_record_of_the_project_and_only_its(cm):
 
 def test_every_table_is_the_projects_or_is_known_not_to_be():
     mine = {cls.__tablename__ for cls, _ in project_data.owned("x")}
-    shared = {"suppliers", "customers", "services", "agreements", "control_snapshots", "api_tokens", "audit_log"}
+    shared = {"suppliers", "customers", "services", "agreements", "control_snapshots", "api_tokens", "sso_sessions",
+              "audit_log"}
     assert set(models.Base.metadata.tables) == mine | shared and not mine & shared
 
 

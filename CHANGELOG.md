@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Added
+
+- An analysis request tells RiskMesh which request it is and the control status it was based on; RiskMesh 1.1
+  records both with the run. An older RiskMesh, which refuses the field, is asked without it.
+- Single sign-on with OpenID Connect (`CONTRACTMESH_OIDC_*`), with the identity provider RiskMesh and
+  AssuranceMesh use: a person is `issuer|subject` in the audit log, gets the role their claims map to, and a
+  session token (`cms_`) of 8 hours. Someone the map gives no role is refused, and the refusal is logged.
+
+### Fixed
+
+- The test that every API route names its role checked no route with FastAPI 0.165, which keeps included
+  routers nested; it now finds them, and fails if it finds fewer than 40.
+
 ### Security
 
 - CoreMesh is installed by address and checksum, not by its name, which anyone could take on PyPI.
