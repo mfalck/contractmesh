@@ -1,6 +1,6 @@
 """The window: the project and the pages in the sidebar, the page beside it."""
 
-from typing import Any, List, Optional
+from typing import Any, Callable, List, Optional
 
 from PySide6.QtCore import QSize
 from PySide6.QtWidgets import (
@@ -17,16 +17,18 @@ from PySide6.QtWidgets import (
 from .. import __version__
 from ..service import ContractMesh
 from . import i18n
+from .base import Page
 from .dialogs import ProjectForm
 from .i18n import tr
-from .pages import PAGES, Page, RequirementsPage
+from .pages import OPENS, PAGES
 from .widgets import button, guarded, label
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, cm: ContractMesh, database: str = ""):
+    def __init__(self, cm: ContractMesh, database: str = "", assurance: Optional[Callable[[], Any]] = None):
+        """`assurance` gives AssuranceMesh's adapter when a form needs its controls; None when it is not set up."""
         super().__init__()
-        self.cm, self.database = cm, database
+        self.cm, self.database, self.assurance = cm, database, assurance
         self.projects: List[Any] = []
         self.setWindowTitle("ContractMesh")
         self.resize(1280, 800)
@@ -64,8 +66,9 @@ class MainWindow(QMainWindow):
         self.pages: List[Page] = []
         for name, make in PAGES:
             page = make(self.cm)
+            page.assurance = self.assurance
             page.changed.connect(self.refresh)
-            page.open_requirement.connect(self.open_requirement)
+            page.open_record.connect(self.open_record)
             self.pages.append(page)
             self.stack.addWidget(page)
             item = QListWidgetItem(tr(name))
@@ -111,11 +114,10 @@ class MainWindow(QMainWindow):
         self.stack.setCurrentIndex(index)
         self.refresh()
 
-    def open_requirement(self, requirement_id: str) -> None:
-        self.nav.setCurrentRow(0)
-        page = self.pages[0]
-        assert isinstance(page, RequirementsPage)
-        page.choose(requirement_id)
+    def open_record(self, kind: str, record_id: str) -> None:
+        """Opens the page a record is on, and shows the record there."""
+        self.nav.setCurrentRow(OPENS[kind])
+        self.pages[OPENS[kind]].choose(record_id)
 
     def add_project(self) -> None:
         form = ProjectForm(self, self.cm)

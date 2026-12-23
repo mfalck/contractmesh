@@ -1,24 +1,34 @@
-"""The forms: a project, a requirement, its new wording, and what a person decides or concludes about it."""
+"""The forms: a project, a requirement, its new wording, what a person decides or concludes about it, and how far a
+control covers it. The forms of contracts, gaps and the plan are in records.py."""
 
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from coremesh.errors import DomainError
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QComboBox, QListWidget, QListWidgetItem, QWidget
 
 from .. import import_requirements as imp
+from ..adapters import Unavailable
+from ..assurance import targets as assurance_targets
+from ..import_requirements import date_from_text
 from ..service import ContractMesh
-from .i18n import tr
+from .i18n import tr, tr_message
 from .widgets import (
     APPLICABILITY,
     COMPLIANCE,
+    COVERAGE,
     DAYS,
     EVIDENCE,
     EVIDENCE_KIND,
     KIND,
+    MAPPING_KIND,
     PRIORITY,
+    REVIEW,
     Form,
     button,
     day_of,
+    label,
+    natural,
     words_of,
 )
 
@@ -37,14 +47,26 @@ class ProjectForm(Form):
         self.name = self.line(tr("Name"), project.name if project else None)
         self.commencement = self.line(tr("Commencement date"), project.commencement_date if project else None,
                                       tr("e.g. 2026-03-31; may be empty"))
+        self.holidays = self.line(tr("Holidays"), ", ".join(str(h) for h in (project.holidays or [])) if project
+                                  else None, tr("not working days, e.g. 2026-04-02, 2026-04-03"))
+
+    def days_off(self) -> List[str]:
+        out = []
+        for part in (words_of(self.holidays) or "").replace(";", ",").split(","):
+            if part.strip():
+                day, _ = date_from_text(part.strip())
+                if day is None:
+                    raise ValueError(tr("{what}: write the date as 2026-03-31 or 31.3.2026.", what=tr("Holidays")))
+                out.append(str(day))
+        return sorted(set(out))
 
     def save(self) -> Any:
         name, day = words_of(self.name), day_of(self.commencement, tr("Commencement date"))
         if not name:
             raise ValueError(tr("A project needs a name."))
         if self.project:
-            return self.cm.update_project(self.project.id, name=name, commencement_date=day)
-        return self.cm.create_project(words_of(self.key) or "", name, commencement_date=day)
+            return self.cm.update_project(self.project.id, name=name, commencement_date=day, holidays=self.days_off())
+        return self.cm.create_project(words_of(self.key) or "", name, commencement_date=day, holidays=self.days_off())
 
 
 class RequirementForm(Form):
@@ -132,7 +154,8 @@ class ApplicabilityForm(Form):
 
 
 class EvidenceForm(Form):
-    def __init__(self, parent: Optional[QWidget], cm: ContractMesh, project_id: str, requirement_id: str):
+    def __init__(self, parent: Optional[QWidget], cm: ContractMesh, project_id: str,
+                 requirement_id: Optional[str] = None):
         super().__init__(parent, tr("Register evidence"), tr(
             "Only where the document is kept is recorded, not the document. That it exists does not say it is enough."))
         self.cm, self.project_id, self.requirement_id = cm, project_id, requirement_id
@@ -149,7 +172,8 @@ class EvidenceForm(Form):
             words_of(self.title) or "", words_of(self.reference) or "", project_id=self.project_id,
             kind=self.kind.currentData(), source=words_of(self.source),
             period_start=day_of(self.start, tr("Covers from")), period_end=day_of(self.end, tr("Covers to")),
-            expires=day_of(self.expires, tr("Expires")), requirement_ids=[self.requirement_id])
+            expires=day_of(self.expires, tr("Expires")),
+            requirement_ids=[self.requirement_id] if self.requirement_id else [])
 
 
 class EvidenceReviewForm(Form):
@@ -238,6 +262,118 @@ class AnswerForm(Form):
 
     def save(self) -> Any:
         return self.cm.answer_question(self.question.id, words_of(self.answer) or "", words_of(self.by) or "")
+
+
+# -- how far a control covers a requirement ------------------------------------------------------------------
+
+def known_controls(cm: ContractMesh) -> List[Dict[str, Any]]:
+    """The controls and implementations in AssuranceMesh that something here already refers to, as references."""
+    out = []
+    for snap in cm.control_snapshots():
+        status = snap.status or {}
+        if snap.found and status.get("type") in ("control", "control_implementation"):
+            out.append({"app": "assurancemesh", "type": status["type"], "id": snap.target_id,
+                        "label": status.get("label")})
+    return out
+
+
+def control_choices(cm: ContractMesh, assurance: Optional[Callable[[], Any]]
+                    ) -> Tuple[List[Dict[str, Any]], Optional[str]]:
+    """The controls a person can choose, by number and title: AssuranceMesh's own list, and those already used here.
+    With them, what to do when AssuranceMesh could not be asked, or None."""
+    found = {c["id"]: c for c in known_controls(cm)}
+    problem = None
+    if assurance is None:
+        problem = tr("AssuranceMesh is not set up here, so only the controls already used here can be chosen. Set "
+                     "CONTRACTMESH_ASSURANCEMESH_URL to AssuranceMesh's address (and CONTRACTMESH_ASSURANCEMESH_TOKEN "
+                     "if it asks for one), and open the program again.")
+    else:
+        try:
+            for status in assurance().statuses():
+                for target_id, target in assurance_targets(status).items():
+                    found[target_id] = {"app": "assurancemesh", "type": target["type"], "id": target_id,
+                                        "label": target.get("label")}
+        except (Unavailable, DomainError, ValueError, OSError) as e:
+            problem = tr("AssuranceMesh did not answer, so only the controls already used here can be chosen. Start "
+                         "AssuranceMesh, or check its address, and try again. ({why})", why=tr_message(str(e)))
+    return sorted(found.values(), key=lambda c: natural(c["label"] or c["id"])), problem
+
+
+def control_name(control: Optional[Dict[str, Any]]) -> str:
+    return str((control or {}).get("label") or (control or {}).get("id") or "")
+
+
+def mapping_text(m: Any) -> str:
+    out = f"{control_name(m.control)}: {tr(MAPPING_KIND[m.kind])}, {tr('covers it')} {tr(COVERAGE[m.coverage]).lower()}"
+    if m.review != "REVIEWED":
+        out += f" ({tr(REVIEW[m.review]).lower()})"
+    return out + (f" · {tr('to review')}" if m.needs_review else "")
+
+
+class ControlChoice:
+    """A control chosen by its number and title, from AssuranceMesh's list. Nobody types an id."""
+
+    def __init__(self, form: Form, cm: ContractMesh, assurance: Optional[Callable[[], Any]],
+                 current: Optional[Dict[str, Any]] = None, optional: bool = False):
+        self.known, self.problem = control_choices(cm, assurance)
+        if current and current["id"] not in {c["id"] for c in self.known}:
+            self.known.insert(0, current)
+        self.optional = optional
+        self.box = QComboBox()
+        if optional:
+            self.box.addItem(tr("None"), None)
+        for c in self.known:
+            self.box.addItem(control_name(c), c["id"])
+        form.form.addRow(tr("Control"), self.box)
+        if self.problem:
+            self.note = label(self.problem, "warning")
+            form.form.addRow("", self.note)
+        self.box.setCurrentIndex(max(0, self.box.findData((current or {}).get("id"))))
+
+    def value(self) -> Optional[Dict[str, Any]]:
+        chosen = self.box.currentData()
+        if chosen is None:
+            if self.optional:
+                return None
+            raise ValueError(tr("Choose a control.") if self.known else (self.problem or tr("Choose a control.")))
+        return dict(next(c for c in self.known if c["id"] == chosen))
+
+
+class MappingForm(Form):
+    """How far a control covers the requirement. A mapping to the same control is replaced, and kept."""
+
+    def __init__(self, parent: Optional[QWidget], cm: ContractMesh, requirement: Any,
+                 assurance: Optional[Callable[[], Any]] = None):
+        super().__init__(parent, tr("Map {key} to a control", key=requirement.key), tr(
+            "Your judgement of how far the control covers the requirement. It does not make the requirement "
+            "compliant: that is concluded on its own."))
+        self.cm, self.requirement = cm, requirement
+        self.control = ControlChoice(self, cm, assurance)
+        self.kind = self.pick(tr("How"), MAPPING_KIND, "IMPLEMENTS")
+        self.coverage = self.pick(tr("Covers it"), COVERAGE, "NOT_ASSESSED")
+        self.why = self.words(tr("Why"), None, tr("needed when it covers it fully, in part or not at all"))
+        self.review = self.pick(tr("Review"), REVIEW, "DRAFT")
+        self.by = self.line(tr("Reviewed by"), me(cm))
+
+    def save(self) -> Any:
+        review = self.review.currentData()
+        return self.cm.map_control(self.requirement.id, self.control.value() or {}, kind=self.kind.currentData(),
+                                   coverage=self.coverage.currentData(), rationale=words_of(self.why),
+                                   review=review, reviewed_by=words_of(self.by) if review == "REVIEWED" else None)
+
+
+class EndMappingForm(Form):
+    def __init__(self, parent: Optional[QWidget], cm: ContractMesh, mappings: List[Any]):
+        super().__init__(parent, tr("End a mapping"), tr("The mapping is kept, marked as no longer holding."))
+        self.cm = cm
+        self.mapping = QComboBox()
+        for m in mappings:
+            self.mapping.addItem(mapping_text(m), m.id)
+        self.form.addRow(tr("Mapping"), self.mapping)
+        self.reason = self.line(tr("Why it no longer holds"))
+
+    def save(self) -> Any:
+        return self.cm.end_mapping(self.mapping.currentData(), words_of(self.reason) or "")
 
 
 FIELD_NAMES = {"key": "Number", "title": "Title", "text": "Wording", "source": "Source", "section": "Section",
