@@ -44,6 +44,7 @@ from .models import (
     Service,
     Supplier,
 )
+from .sso import SESSION_TOKEN as SESSION_PREFIX
 
 T = TypeVar("T", bound=models.Base)
 ROLES = Roles("viewer", "editor", "admin")
@@ -1023,8 +1024,8 @@ class ContractMesh:
     def prepare_analysis(self, project: str, question: str, risks: Sequence[Dict[str, Any]] = (),
                          gap_ids: Sequence[str] = (), control_status: Sequence[Dict[str, Any]] = ()) -> AnalysisRequest:
         """A request for RiskMesh, kept here until it is sent. The status of the controls concerned is kept with
-        it, as last read from AssuranceMesh, unless given. RiskMesh is not sent it: it has no place for it, and
-        reads the controls from AssuranceMesh itself."""
+        it, as last read from AssuranceMesh, unless given. RiskMesh is sent it too, and records it with the run
+        as ContractMesh's statement; it never calculates with it, and reads the controls from AssuranceMesh."""
         with self.write() as s:
             p = self._project(s, project)
             if not (question or "").strip():
@@ -1311,15 +1312,19 @@ class ContractMesh:
         return out
 
     def restore(self, source: str, replace: bool = False) -> Dict[str, Any]:
-        """Every API token is revoked: one revoked after the backup was made would otherwise be valid again."""
+        """Every API token and session is ended: one revoked after the backup was made would otherwise be
+        valid again."""
         self.need("admin")
         out = backups.restore(self.sessions, source, db.prepare, replace)
         self.record_event("RESTORE", "database", None, {"audit_entries": out["audit_entries"]})
         with self.write("Restored from a backup") as s:
             valid = list(s.scalars(select(models.ApiToken).where(models.ApiToken.revoked.is_(False))))
+            sessions = list(s.scalars(select(models.SsoSession).where(models.SsoSession.revoked.is_(False))))
             for t in valid:
                 t.revoked = True
-        return {**out, "tokens_revoked": len(valid)}
+            for session in sessions:
+                session.revoked = True
+        return {**out, "tokens_revoked": len(valid), "sessions_ended": len(sessions)}
 
     # -- tokens -----------------------------------------------------------------------------------------------
 
@@ -1354,6 +1359,41 @@ class ContractMesh:
             if expires is not None and expires < models.now():
                 raise AuthenticationError("The token is not valid.")
             return t
+
+    # -- single sign-on sessions -------------------------------------------------------------------------------
+
+    def start_session(self, external_id: str, username: str, role: str, hours: float) -> Dict[str, Any]:
+        """A session for someone the identity provider signed in; the token is shown once. Needs no role:
+        the sign-in itself decided it."""
+        one_of(role, ROLES.names, "The role")
+        token = new_token(SESSION_PREFIX)
+        expires = models.now() + dt.timedelta(hours=hours)
+        c = self.caller
+        with self.sessions() as s, s.begin():
+            s.info.update(c.audit_info(), actor=username, actor_id=external_id, reason="Signed in")
+            self._new(s, models.SsoSession(token_hash=self.token_hash(token), external_id=external_id[:400],
+                                           username=username[:200], role=role, expires=expires))
+        return {"token": token, "expires": expires.isoformat(), "role": role, "user": username}
+
+    def end_session(self, token: str) -> None:
+        with self.sessions() as s, s.begin():
+            s.info.update(self.caller.audit_info(), reason="Signed out")
+            row = s.scalar(select(models.SsoSession).where(models.SsoSession.token_hash == self.token_hash(token)))
+            if row is None:
+                raise NotFoundError("That is not a session token.")
+            row.revoked = True
+
+    def resolve_bearer(self, token: str) -> Caller:
+        """Who a bearer token is: an API token (token:<name>) or a person's session (their name and issuer|subject)."""
+        if (token or "").startswith(SESSION_PREFIX):
+            with self.read() as s:
+                row = s.scalar(select(models.SsoSession).where(models.SsoSession.token_hash == self.token_hash(token)))
+                expires = audit_sql.aware(row.expires) if row is not None else None
+                if row is None or row.revoked or expires is None or expires < models.now():
+                    raise AuthenticationError("The session is not valid; sign in again.")
+                return Caller(actor=row.username, actor_id=row.external_id, role=row.role)
+        record = self.resolve_token(token)
+        return Caller(actor=f"token:{record.name}", actor_id=record.id, role=record.role)
 
     # -- the audit log ----------------------------------------------------------------------------------------
 

@@ -108,6 +108,8 @@ Verified against RiskMesh's code: `POST /api/simulations`, `GET /api/runs/{id}` 
 2. It is sent when asked. If RiskMesh is down, the request is kept as failed with the reason and can be sent again.
 3. The answer is kept as it came: figures, method, version and run.
 
-RiskMesh's API has no field for the control status, so **it is not sent**. RiskMesh reads the controls from
-AssuranceMesh itself, and calculates with what it had read at that time. The two can differ if one was read later.
+The control status is sent with the request (`request` in `POST /api/simulations`, RiskMesh 1.1 and later), and
+RiskMesh records it in its audit log with the run, as ContractMesh's statement. It never calculates with it: it reads
+the controls from AssuranceMesh itself, and calculates with what it had read at that time. The two can differ if one
+was read later; both are on record. An older RiskMesh refuses the field, and is then asked without it.
 Another analysis engine can be added as another adapter with `submit` and `result`.

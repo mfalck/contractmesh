@@ -101,6 +101,15 @@ also reads the audit log and manages tokens. A route that does not say which rol
 (a test checks there is none). `serve --no-login` is for one person on this computer and is refused for
 any other host.
 
+People can sign in with the identity provider RiskMesh uses (OpenID Connect, e.g. Entra ID or Keycloak), so
+that they are the same `issuer|subject` in every Mesh application. Set `CONTRACTMESH_OIDC_ISSUER`,
+`_CLIENT_ID`, `_REDIRECT_URI` (`.../api/v1/auth/oidc/callback`) and `_ROLE_MAP` (e.g.
+`ContractMesh.Editors=editor,ContractMesh.Readers=viewer`); see `src/contractmesh/sso.py` for the rest.
+`/api/v1/auth/oidc/login` sends the browser to the provider, and the callback answers with a session token
+(`cms_...`, shown once) that lasts 8 hours. ContractMesh keeps no users: the role comes from the claims at each
+sign-in, and someone the map gives no role is refused (and the refusal logged), unless
+`CONTRACTMESH_OIDC_DEFAULT_ROLE` is set. `POST /api/v1/auth/logout` ends a session.
+
 Another application can name the user it acts for in `X-On-Behalf-Of`, and a reason in
 `X-Change-Reason`; the audit log keeps both, with the caller and the `X-Correlation-ID` (made if not
 given, and sent back).
@@ -164,7 +173,8 @@ be valid again. Backups are not encrypted. For PostgreSQL, use `pg_dump` and `pg
 
 - Every change, and every refused request and export, is in an audit log whose entries are chained by
   hash (`contractmesh verify-audit`), written in the same transaction as the change.
-- API tokens are kept as SHA-256 hashes, expire (90 days by default) and can be revoked.
+- API tokens are kept as SHA-256 hashes, expire (90 days by default) and can be revoked. Sessions from single
+  sign-on are kept the same way and last 8 hours (at most 24); a restore ends them all.
 - A CSV cell that starts with `=`, `+`, `-` or `@` is written with a `'` before it, so a spreadsheet does
   not run it as a formula.
 - The HTTP guards are CoreMesh's: security headers, a body limit, and without login, the host check

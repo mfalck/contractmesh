@@ -118,11 +118,25 @@ class RiskMeshHttp:
         self.engine = engine
         self.asked: Dict[str, List[str]] = {}
         self.correlation_id: Optional[str] = None
+        self.status_sent: Optional[bool] = None   # whether RiskMesh took the control status (None: not sent yet)
 
     def submit(self, request: Any) -> str:
+        """Asks for a run, and tells RiskMesh which request it answers and the control status it was based on,
+        which RiskMesh records with the run. A RiskMesh from before 1.1 refuses that field (422): then the
+        request is sent without it, and the status stays here only."""
         ids = [r["id"] for r in request.risks or []]
-        report = _call(self.client, "POST", "/api/simulations", self.correlation_id,
-                       json={"engine": self.engine, "residual": True, "label": f"ContractMesh request {request.id}"})
+        body = {"engine": self.engine, "residual": True, "label": f"ContractMesh request {request.id}"}
+        about = {"app": "contractmesh", "id": str(request.id), "question": request.question,
+                 "control_status": list(request.control_status or [])}
+        try:
+            report = _call(self.client, "POST", "/api/simulations", self.correlation_id,
+                           json={**body, "request": about})
+            self.status_sent = True
+        except Unavailable as e:
+            if " 422 " not in str(e):
+                raise
+            report = _call(self.client, "POST", "/api/simulations", self.correlation_id, json=body)
+            self.status_sent = False
         if not isinstance(report, dict) or not (report.get("run") or {}).get("id"):
             raise Unavailable("RiskMesh did not answer with a run.")
         run_id = str(report["run"]["id"])

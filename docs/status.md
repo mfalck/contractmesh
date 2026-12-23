@@ -32,7 +32,7 @@ the specification, control assurance, is in [AssuranceMesh](https://github.com/m
 | UX: navigation between projects, contracts, requirements and so on | Desktop program: projects, requirements, what needs attention, import: `test_gui.py`. Contracts, mappings, gaps, milestones and activities are shown but recorded over the API |
 | Requirements from a workbook | Done, on the command line and in the desktop program: `test_import_requirements.py`. Not over the API |
 | CM-007 project configuration | `settings` is kept but nothing reads it; commencement date and holidays are used |
-| RM-003 control information to RiskMesh | Kept with the request, not sent: RiskMesh's API has no field for it |
+| RM-003 control information to RiskMesh | Kept with the request and sent with it; RiskMesh records it with the run (not with a RiskMesh before 1.1) |
 | CA-016, EV-010 history of an implementation and of evidence reviews | In the audit log only |
 | CA-054 finding linked to remediation | Through a gap here that refers to the finding |
 | Assessment assumptions as a field | Written in the rationale or limitations |
@@ -43,7 +43,7 @@ the specification, control assurance, is in [AssuranceMesh](https://github.com/m
 
 ## Next, in order
 
-1. Sign-in with OpenID Connect, and TLS in `serve` or a documented proxy.
+1. TLS in `serve`, or a documented proxy.
 2. Run the tests against PostgreSQL, and a way to migrate a changed column.
 3. History of evidence reviews and of implementations as records, and correcting an evidence reference.
 4. Contracts, gaps, milestones and activities in the desktop program.
