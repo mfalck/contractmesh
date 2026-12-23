@@ -4,6 +4,11 @@
 
 ### Added
 
+- The desktop program records contracts, gaps, milestones and activities, maps a requirement to a control and ends
+  the mapping, and keeps a project's holidays. A control is chosen by its number and title from AssuranceMesh's list,
+  and that is kept as its name; when AssuranceMesh is not set up or does not answer, the form says what to do. Gaps are moved on and closed with evidence, and activities are verified
+  with evidence, by the same rules as over the API. *Needs attention* also opens gaps, activities and milestones.
+
 - An analysis request tells RiskMesh which request it is and the control status it was based on; RiskMesh 1.1
   records both with the run. An older RiskMesh, which refuses the field, is asked without it.
 - Single sign-on with OpenID Connect (`CONTRACTMESH_OIDC_*`), with the identity provider RiskMesh and

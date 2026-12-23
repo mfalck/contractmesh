@@ -14,12 +14,12 @@ QtWidgets = pytest.importorskip("PySide6.QtWidgets", exc_type=ImportError)
 from PySide6.QtCore import Qt  # noqa: E402
 from test_import_requirements import BACKUP, book  # noqa: E402
 
-from contractmesh import cli, models  # noqa: E402
+from contractmesh import adapters, cli, models  # noqa: E402
 from contractmesh import import_requirements as imp  # noqa: E402
-from contractmesh.gui import dialogs, i18n, pages, widgets  # noqa: E402
+from contractmesh.gui import dialogs, i18n, pages, records, widgets  # noqa: E402
 from contractmesh.gui.app import MainWindow  # noqa: E402
 
-ATTENTION, IMPORT = 1, 2
+CONTRACTS, GAPS, PLAN, ATTENTION, IMPORT = 1, 2, 3, 4, 5
 
 
 @pytest.fixture
@@ -72,7 +72,9 @@ def test_every_text_in_the_code_has_a_danish_one_with_the_same_values():
             if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "tr" and isinstance(n.args[0], ast.Constant):
                 used.add(n.args[0].value)
     for names in (widgets.COMPLIANCE, widgets.APPLICABILITY, widgets.KIND, widgets.PRIORITY, widgets.DAYS,
-                  widgets.EVIDENCE, widgets.EVIDENCE_KIND, pages.ACTIONS, dialogs.FIELD_NAMES):
+                  widgets.EVIDENCE, widgets.EVIDENCE_KIND, pages.ACTIONS, dialogs.FIELD_NAMES, widgets.CONTRACT_STATUS,
+                  widgets.MAPPING_KIND, widgets.COVERAGE, widgets.REVIEW, widgets.GAP_KIND, widgets.GAP_STATE,
+                  widgets.ACTIVITY_STATE, widgets.VERIFICATION):
         used |= set(names.values())
     used |= {name for name, _ in pages.PAGES} | {x[1] for x in pages.ATTENTION}
     assert sorted(used - set(danish)) == []
@@ -91,6 +93,14 @@ def test_every_state_has_a_name():
     assert tuple(widgets.KIND) == models.REQUIREMENT_KINDS and tuple(widgets.PRIORITY) == models.PRIORITY
     assert tuple(widgets.EVIDENCE) == models.EVIDENCE_STATES and tuple(widgets.EVIDENCE_KIND) == models.EVIDENCE_KINDS
     assert set(widgets.DAYS) == set(models.DAY_KINDS) and set(dialogs.FIELD_NAMES) >= {*imp.FIELDS, *imp.CHANGEABLE}
+    assert tuple(widgets.MAPPING_KIND) == models.MAPPING_KINDS and tuple(widgets.COVERAGE) == models.COVERAGE
+    assert tuple(widgets.REVIEW) == models.REVIEW and tuple(widgets.GAP_KIND) == models.GAP_KINDS
+    assert tuple(widgets.GAP_STATE) == models.GAP_STATES and tuple(widgets.ACTIVITY_STATE) == models.ACTIVITY_STATES
+    assert tuple(widgets.VERIFICATION) == models.VERIFICATION and models.SEVERITY == models.PRIORITY
+    assert set(widgets.CONTRACT_STATUS) == {"DRAFT", "ACTIVE", "EXPIRED", "TERMINATED"}
+    assert {kind for kind in pages.OPENS} >= {"requirement", "gap", "activity", "milestone"}
+    assert [pages.PAGES[i][0] for i in sorted(set(pages.OPENS.values()))] == ["Requirements", "Contracts", "Gaps",
+                                                                              "Plan"]
 
 
 def test_what_is_wrong_with_a_workbook_is_said_in_danish(cm, project, said):
@@ -330,3 +340,172 @@ def test_the_command_opens_the_window(app, cm, project, said, tmp_path, monkeypa
     monkeypatch.setattr(QtWidgets.QApplication, "exec", lambda *a: shown.extend(app.topLevelWidgets()) or 0)
     assert cli.main(["gui", "--language", "da"]) == 0
     assert any(isinstance(w, MainWindow) and w.isVisible() for w in shown) and i18n.language() == "da"
+
+
+# -- contracts, gaps and the plan --------------------------------------------------------------------------
+
+def test_a_contract_with_a_customer_is_recorded_and_changed(window, cm, project, said):
+    customer = cm.create_party(models.Customer, name="Kommune (invented)")
+    window.nav.setCurrentRow(CONTRACTS)
+    page = window.pages[CONTRACTS]
+    assert page.count.text() == "No contracts yet."
+    form = records.ContractForm(page, cm, project.id)
+    form.party.setCurrentIndex(form.party.findData(f"customer:{customer.id}"))
+    c = fill(form, key="K-1", name="Operations", status="ACTIVE", effective="1.2.2026", expires="2025-12-31")
+    assert c is None and "expire before it takes effect" in said[-1]
+    c = fill(form, expires="2028-01-31")
+    window.refresh()
+    assert cells(page.table, 0) == ["K-1"] and cells(page.table, 3) == ["Customer: Kommune (invented)"]
+    page.table.choose(c.id)
+    assert "2026-02-01" in page.text.toPlainText()
+    fill(records.ContractForm(page, cm, project.id, c), name="Operations and support")
+    assert cm.contracts("OUT-1")[0].name == "Operations and support" and cm.contracts("OUT-1")[0].customer_id
+
+
+def assurancemesh(*controls, available=True):
+    """AssuranceMesh with these controls (number, title, implementation scopes), as its API answers."""
+    mock = adapters.AssuranceMeshMock(available)
+    for n, (key, title, *scopes) in enumerate(controls):
+        mock.controls[f"uuid-{n}"] = {
+            "control": {"app": "assurancemesh", "type": "control", "id": f"uuid-{n}", "label": f"{key} {title}"},
+            "state": "ACTIVE", "version": 1,
+            "implementations": [{"id": f"uuid-{n}-{i}", "scope": s, "state": "IN_PLACE"} for i, s in enumerate(scopes)]}
+    return lambda: mock
+
+
+def test_a_requirement_is_mapped_to_a_control_chosen_by_number_and_title(window, cm, requirement, said):
+    page = window.pages[0]
+    page.assurance = assurancemesh(("CTL-10", "Restore test"), ("CTL-01", "Backup", "Data centre"))
+    window.refresh()
+    page.choose(requirement.id)
+    assert not page.buttons[6].isEnabled()
+    form = dialogs.MappingForm(page, cm, requirement, page.assurance)
+    box = form.control.box
+    assert [box.itemText(i) for i in range(box.count())] == ["CTL-01 Backup", "CTL-01 Backup: Data centre",
+                                                              "CTL-10 Restore test"]
+    assert not hasattr(form.control, "note") and not hasattr(form.control, "id")
+    assert fill(form, coverage="PARTIAL") is None and "rationale" in said[-1]
+    m = fill(form, why="Covers the backup, not the restore.", review="REVIEWED")
+    assert m.control == {"app": "assurancemesh", "type": "control", "id": "uuid-1", "label": "CTL-01 Backup"}
+    assert m.reviewed_by == "tester" and m.coverage == "PARTIAL"
+    form = dialogs.MappingForm(page, cm, requirement, page.assurance)
+    form.control.box.setCurrentIndex(form.control.box.findText("CTL-01 Backup: Data centre"))
+    assert fill(form).control["type"] == "control_implementation"           # not assessed needs no rationale
+    window.refresh()
+    page.choose(requirement.id)
+    assert "CTL-01 Backup: Implements it, covers it in part" in page.text.toPlainText() and page.buttons[6].isEnabled()
+    form = dialogs.EndMappingForm(page, cm, [x for x in cm.requirement(requirement.id)["mappings"] if not x.ended])
+    assert fill(form) is None and "no longer holds" in said[-1]
+    fill(form, reason="The control was replaced.")
+    assert sum(not x.ended for x in cm.requirement(requirement.id)["mappings"]) == 1
+
+
+def test_without_assurancemesh_the_form_says_what_to_do(window, cm, requirement, said):
+    for assurance, says in ((None, "CONTRACTMESH_ASSURANCEMESH_URL"),
+                            (assurancemesh(("CTL-01", "Backup"), available=False), "did not answer")):
+        form = dialogs.MappingForm(window, cm, requirement, assurance)
+        assert form.control.box.count() == 0 and says in form.control.note.text()
+        assert fill(form) is None and says in said[-1]
+    cm.map_control(requirement.id, {"app": "assurancemesh", "type": "control", "id": "u", "label": "CTL-01 Backup"})
+    cm.sync_controls(type("A", (), {"statuses": lambda self: [{"control": {"id": "u", "label": "CTL-01 Backup"}}],
+                                    "control": lambda self, i: None})())
+    form = dialogs.MappingForm(window, cm, requirement, None)
+    assert [form.control.box.itemText(i) for i in range(form.control.box.count())] == ["CTL-01 Backup"]
+
+
+def test_a_gap_from_a_requirement_to_closed(window, cm, project, requirement, said, monkeypatch):
+    opened = []
+    monkeypatch.setattr(records.GapForm, "exec", lambda form: opened.append(
+        fill(form, key="GAP-1", description="No restore test", target="2020-01-01")) or True)
+    page = window.pages[0]
+    window.refresh()
+    page.choose(requirement.id)
+    page.new_gap()
+    gaps = window.pages[GAPS]
+    assert window.stack.currentIndex() == GAPS and gaps.table.key() == opened[0].id
+    assert opened[0].requirement_id == requirement.id and opened[0].control is None
+    assert "SEC-4.2 Daily backup" in gaps.text.toPlainText() and cells(gaps.table, 4) == ["Open"]
+    form = records.GapStateForm(gaps, cm, opened[0])
+    assert fill(form, state="CLOSED") is None and "closure criteria" in said[-1]
+    g = fill(records.GapForm(gaps, cm, project.id, opened[0]), criteria="A restore test has passed.")
+    assert g.closure_criteria and g.requirement_id == requirement.id
+    form = records.GapStateForm(gaps, cm, g)
+    assert fill(form, state="CLOSED") is None and "evidence" in said[-1]
+    e = cm.register_evidence("Restore test", "Case 9", project_id=project.id)
+    form = records.GapStateForm(gaps, cm, g)
+    widgets.tick(form.evidence.list, e.id)
+    g = fill(form, state="CLOSED")
+    assert g.state == "CLOSED" and g.closure_evidence_ids == [e.id]
+    gaps.state.setCurrentIndex(0)                                     # opening it showed every state
+    window.refresh()
+    assert gaps.table.rowCount() == 0 and gaps.count.text() == "0 of 1 gaps"
+    gaps.choose(g.id)
+    assert cells(gaps.table, 4) == ["Closed"] and "Restore test" in gaps.text.toPlainText()
+
+
+def test_a_milestone_and_an_activity_from_planned_to_verified(window, cm, project, said):
+    gap = cm.create_gap("OUT-1", "GAP-1", "No restore test", "IMPLEMENTATION")
+    window.nav.setCurrentRow(PLAN)
+    page = window.pages[PLAN]
+    assert fill(records.MilestoneForm(page, cm, project.id), key="M1", name="Go-live", date="2026-03-01",
+                days="10") is None and "not both" in said[-1]
+    m = fill(records.MilestoneForm(page, cm, project.id), key="M1", name="Go-live", days="10", day_kind="WORKING")
+    form = records.ActivityForm(page, cm, project.id)
+    widgets.tick(form.gaps, gap.id)
+    form.milestone.setCurrentIndex(form.milestone.findData(m.id))
+    a = fill(form, key="A-1", description="Run a restore test", days="20", owner="Operations")
+    assert a.gap_ids == [gap.id] and a.milestone_id == m.id and a.target_days == 20
+    window.refresh()
+    assert cells(page.milestone_table, 2) == ["2026-01-19"]           # ten working days after 5 January
+    page.table.choose(a.id)
+    assert cells(page.table, 2) == ["Not started"] and not page.buttons[2].isEnabled()
+    assert "GAP-1 No restore test" in page.text.toPlainText()
+    form = records.ActivityStateForm(page, cm, a)
+    assert form.state.findData("VERIFIED") == -1
+    assert fill(form, state="BLOCKED") is None and "blocks" in said[-1]
+    a = fill(records.ActivityStateForm(page, cm, a), state="IMPLEMENTED", done_on="2026-02-01")
+    assert a.completed_on == dt.date(2026, 2, 1)
+    window.refresh()
+    assert page.buttons[2].isEnabled()
+    e = cm.register_evidence("Restore log", "Case 10", project_id=project.id)
+    form = records.VerifyForm(page, cm, a)
+    widgets.tick(form.evidence.list, e.id)
+    a = fill(form, outcome="VERIFIED", by="Auditor")
+    assert (a.state, a.verification, a.verified_by, a.evidence_ids) == ("VERIFIED", "VERIFIED", "Auditor", [e.id])
+    fill(records.MilestoneForm(page, cm, project.id, m), reached="2026-01-20")
+    window.refresh()
+    assert cells(page.milestone_table, 3) == ["2026-01-20"] and cells(page.table, 5) == ["Verified"]
+
+
+def test_what_needs_attention_opens_gaps_and_activities(window, cm, project, said):
+    g = cm.create_gap("OUT-1", "GAP-1", "No restore test", "IMPLEMENTATION", target_date="2020-01-01")
+    a = cm.create_activity("OUT-1", "A-1", "Restore", target_date="2020-01-01")
+    window.nav.setCurrentRow(ATTENTION)
+    page = window.pages[ATTENTION]
+    for kind, record, where in (("gaps_past_target", g, GAPS), ("activities_overdue", a, PLAN)):
+        window.nav.setCurrentRow(ATTENTION)
+        page.kinds.choose(kind)
+        page.items.setCurrentCell(0, 0)
+        page.open_item()
+        assert window.stack.currentIndex() == where and window.pages[where].table.key() == record.id
+    assert said == []
+
+
+def test_a_projects_holidays_are_kept(window, cm, project, said):
+    form = dialogs.ProjectForm(window, cm, project)
+    assert form.holidays.text() == "2026-04-03"
+    p = fill(form, holidays="2026-04-02; 3.4.2026, 2026-04-02")
+    assert p.holidays == ["2026-04-02", "2026-04-03"]
+    assert fill(dialogs.ProjectForm(window, cm, p), holidays="Easter") is None and "Holidays" in said[-1]
+
+
+def test_every_page_opens_in_danish(window, cm, project, requirement, said):
+    cm.create_gap("OUT-1", "GAP-1", "No restore test", "IMPLEMENTATION")
+    cm.create_contract("OUT-1", "K-1", "Main")
+    window.language.setCurrentIndex(window.language.findData("da"))
+    window.change_language()
+    names = [window.nav.item(i).text() for i in range(window.nav.count())]
+    assert names[:4] == ["Krav", "Kontrakter", "Gaps", "Plan"]
+    for i in range(window.nav.count()):
+        window.nav.setCurrentRow(i)
+    assert said == []

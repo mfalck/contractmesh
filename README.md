@@ -57,12 +57,21 @@ database as the command line; its address is shown at the bottom left.
 
 - **Requirements:** search and filter, read the wording with its history, and record whether it applies, your conclusion,
   notes and questions, and a new wording. A conclusion that something is met must rest on evidence you tick.
-- **Needs attention:** deadlines, and what must be looked at again. Double-click a requirement to open it, or evidence to
-  review it.
+- **Contracts:** the project's contracts, with the customer or supplier, the status and the dates.
+- **Gaps:** what is missing, against which requirement or control, its target date and closure criteria. A gap is moved on
+  and closed with the evidence that the criteria are met. On the Requirements page, *Map to a control…* links a
+  requirement to a control or an implementation chosen by its number and title from AssuranceMesh (set
+  `CONTRACTMESH_ASSURANCEMESH_URL`; without it only the controls already used here are offered, and the form says so),
+  *End a mapping…* ends one with a reason, and *New gap…* opens a gap for the requirement.
+- **Plan:** milestones, and the activities that close the gaps, with dates or days after the commencement date. An
+  activity is marked done, and then verified by someone with evidence.
+- **Needs attention:** deadlines, and what must be looked at again. Double-click a requirement, gap or activity to open
+  it, or evidence to review it.
 - **From Excel:** choose a workbook, see what each row becomes, and store it. Columns that are not recognised are chosen
   by hand.
 
-Contracts, control mappings, gaps, milestones and activities are shown where they matter, and are recorded over the API.
+A project's holidays, which working days skip, are set with *Edit…* under the project. Contract documents, links to risks
+in RiskMesh and analysis requests are still recorded over the API.
 
 ### Requirements from Excel
 

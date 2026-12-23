@@ -1,4 +1,5 @@
-"""The pages: the requirements, what needs attention, and requirements from a workbook."""
+"""The pages: the requirements, what needs attention, and requirements from a workbook. Contracts, gaps and the
+plan are in records.py."""
 
 import datetime as dt
 import html
@@ -6,25 +7,24 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from coremesh.files import read_at_most
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
-    QDialog,
     QFileDialog,
     QFormLayout,
     QHBoxLayout,
     QLineEdit,
     QSplitter,
-    QTextBrowser,
     QVBoxLayout,
     QWidget,
 )
 
 from .. import import_requirements as imp
 from ..service import ContractMesh
-from . import dialogs
+from . import dialogs, records
+from .base import Page, browser, heading, noted, wording
 from .i18n import tr, tr_message
 from .widgets import (
     APPLICABILITY,
@@ -43,56 +43,6 @@ from .widgets import (
     natural,
     words_of,
 )
-
-
-class Page(QWidget):
-    changed = Signal()                       # something was stored
-    open_requirement = Signal(str)
-
-    def __init__(self, cm: ContractMesh, title: str, intro: str):
-        super().__init__()
-        self.cm = cm
-        self.project: Any = None
-        self.body = QVBoxLayout(self)
-        self.body.setContentsMargins(20, 16, 20, 16)
-        self.body.setSpacing(10)
-        self.body.addWidget(label(title, name="PageTitle"))
-        self.body.addWidget(label(intro, "muted"))
-
-    def show_project(self, project: Any) -> None:
-        self.project = project
-        self.setEnabled(project is not None)
-        self.refresh()
-
-    def refresh(self) -> None:
-        raise NotImplementedError
-
-    def ask(self, form: QDialog) -> Any:
-        """Shows a form; what it stored, or None."""
-        if not form.exec():
-            return None
-        self.changed.emit()
-        return getattr(form, "result_value", None)
-
-
-def browser() -> QTextBrowser:
-    """Shows text; opens no links and loads nothing."""
-    out = QTextBrowser()
-    out.setOpenLinks(False)
-    return out
-
-
-def heading(text: str) -> str:
-    return f'<p style="font-weight:600; margin:14px 0 4px 0">{html.escape(text)}</p>'
-
-
-def wording(text: str) -> str:
-    return f'<p style="white-space:pre-wrap; margin:2px 0">{html.escape(text)}</p>'
-
-
-def noted(text: str, colour: str = "#64748b") -> str:
-    return f'<p style="color:{colour}; margin:2px 0">{html.escape(text)}</p>'
-
 
 # -- requirements ---------------------------------------------------------------------------------------------
 
@@ -120,12 +70,14 @@ class RequirementsPage(Page):
         self.buttons = [button(name, slot) for name, slot in (
             (tr("Assess…"), self.assess), (tr("Does it apply?…"), self.decide), (tr("Note…"), self.note),
             (tr("New wording…"), self.revise), (tr("Edit…"), self.edit))]
+        self.buttons += [button(name, slot) for name, slot in (
+            (tr("Map to a control…"), self.map), (tr("End a mapping…"), self.unmap), (tr("New gap…"), self.new_gap))]
         self.answer = button(tr("Answer question…"), self.answer_question)
         side = QWidget()
         column = QVBoxLayout(side)
         column.setContentsMargins(0, 0, 0, 0)
         column.addWidget(self.text, 1)
-        for part in (self.buttons[:3], [*self.buttons[3:], self.answer]):
+        for part in (self.buttons[:3], [*self.buttons[3:5], self.answer], self.buttons[5:]):
             line = QHBoxLayout()
             for b in part:
                 line.addWidget(b)
@@ -197,6 +149,7 @@ class RequirementsPage(Page):
             self.text.setHtml(noted(tr("Choose a requirement to read it.")))
         for b in self.buttons:
             b.setEnabled(self.shown is not None)
+        self.buttons[6].setEnabled(bool(self.shown and any(not m.ended for m in self.shown["mappings"])))
         self.answer.setVisible(self.question() is not None)
 
     def question(self) -> Any:
@@ -245,7 +198,7 @@ class RequirementsPage(Page):
                 if on(n):
                     out.append(noted(on(n).strip(" ·")))
         maps = [m for m in d["mappings"] if not m.ended]
-        for title, names in ((tr("Controls"), [m.control.get("label") or m.control["id"] for m in maps]),
+        for title, names in ((tr("Controls"), [dialogs.mapping_text(m) for m in maps]),
                              (tr("Gaps"), [f"{g.key} {g.description}" for g in d["gaps"] if g.state != "CLOSED"]),
                              (tr("Risks"), [x.risk.get("label") or x.risk["id"] for x in d["risks"]])):
             if names:
@@ -285,6 +238,21 @@ class RequirementsPage(Page):
     def note(self) -> None:
         if self.shown:
             self.ask(dialogs.NoteForm(self, self.cm, self.shown["requirement"]))
+
+    def map(self) -> None:
+        if self.shown:
+            self.ask(dialogs.MappingForm(self, self.cm, self.shown["requirement"], self.assurance))
+
+    def unmap(self) -> None:
+        if self.shown:
+            self.ask(dialogs.EndMappingForm(self, self.cm, [m for m in self.shown["mappings"] if not m.ended]))
+
+    def new_gap(self) -> None:
+        if self.shown:
+            gap = self.ask(records.GapForm(self, self.cm, self.project.id, requirement=self.shown["requirement"],
+                                           assurance=self.assurance))
+            if gap is not None:
+                self.open_record.emit("gap", gap.id)
 
     def answer_question(self) -> None:
         question = self.question()
@@ -403,8 +371,11 @@ class AttentionPage(Page):
     def open_item(self, *_: Any) -> None:
         item = self.items.key()
         where = (item or {}).get("href", "")
-        if "/requirements/" in where:
-            self.open_requirement.emit(item["id"])
+        places = (("/requirements/", "requirement"), ("/gaps/", "gap"), ("/activities/", "activity"),
+                  ("/milestones/", "milestone"))
+        kind = next((k for part, k in places if part in where), None)
+        if kind:
+            self.open_record.emit(kind, item["id"])
         elif "/evidence/" in where:
             ok, found = guarded(self, lambda: next((e for e in self.cm.evidence() if e.id == item["id"]), None))
             if ok and found is not None:
@@ -615,4 +586,8 @@ class ImportPage(Page):
 
 
 PAGES: Tuple[Tuple[str, Callable[[ContractMesh], Page]], ...] = (
-    ("Requirements", RequirementsPage), ("Needs attention", AttentionPage), ("From Excel", ImportPage))
+    ("Requirements", RequirementsPage), ("Contracts", records.ContractsPage), ("Gaps", records.GapsPage),
+    ("Plan", records.PlanPage), ("Needs attention", AttentionPage), ("From Excel", ImportPage))
+
+# where a record is opened: the page's place in PAGES
+OPENS = {"requirement": 0, "contract": 1, "gap": 2, "milestone": 3, "activity": 3}

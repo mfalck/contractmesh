@@ -1,6 +1,6 @@
 # What is implemented
 
-As of 22 December 2026, against the ContractMesh MVSP 0.1 specification. "Done" means that a test shows it. Section 5 of
+As of 23 December 2026, against the ContractMesh MVSP 0.1 specification. "Done" means that a test shows it. Section 5 of
 the specification, control assurance, is in [AssuranceMesh](https://github.com/mfalck/assurancemesh).
 
 ## The acceptance criteria
@@ -29,7 +29,7 @@ the specification, control assurance, is in [AssuranceMesh](https://github.com/m
 | Requirement | State |
 |---|---|
 | ARC-001, section 19: control assurance inside ContractMesh | Deliberately not: a program of its own |
-| UX: navigation between projects, contracts, requirements and so on | Desktop program: projects, requirements, what needs attention, import: `test_gui.py`. Contracts, mappings, gaps, milestones and activities are shown but recorded over the API |
+| UX: navigation between projects, contracts, requirements and so on | Desktop program: projects, requirements, contracts, mappings, gaps, milestones, activities, what needs attention, import: `test_gui.py`. Contract documents, risk links and analysis requests are recorded over the API |
 | Requirements from a workbook | Done, on the command line and in the desktop program: `test_import_requirements.py`. Not over the API |
 | CM-007 project configuration | `settings` is kept but nothing reads it; commencement date and holidays are used |
 | RM-003 control information to RiskMesh | Kept with the request and sent with it; RiskMesh records it with the run (not with a RiskMesh before 1.1) |
@@ -46,8 +46,8 @@ the specification, control assurance, is in [AssuranceMesh](https://github.com/m
 1. TLS in `serve`, or a documented proxy.
 2. Run the tests against PostgreSQL, and a way to migrate a changed column.
 3. History of evidence reviews and of implementations as records, and correcting an evidence reference.
-4. Contracts, gaps, milestones and activities in the desktop program.
-5. Log successful sign-ins and the caller's address.
+4. Log successful sign-ins and the caller's address.
+5. Contract documents, risk links and analysis requests in the desktop program.
 
 ## How it is tested
 

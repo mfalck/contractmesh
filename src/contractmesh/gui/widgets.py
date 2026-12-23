@@ -18,6 +18,8 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLabel,
     QLineEdit,
+    QListWidget,
+    QListWidgetItem,
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
@@ -49,6 +51,19 @@ EVIDENCE_KIND = {
     "PENETRATION_TEST": "Penetration test", "VULNERABILITY_REPORT": "Vulnerability report", "DR_TEST": "Recovery test",
     "INTERNAL_AUDIT": "Internal audit", "SUPPLIER_ASSURANCE": "Supplier's assurance", "CONTROL_TEST": "Control test",
     "POLICY": "Policy", "PROCEDURE": "Procedure", "OTHER": "Other"}
+CONTRACT_STATUS = {"DRAFT": "Draft", "ACTIVE": "In force", "EXPIRED": "Expired", "TERMINATED": "Terminated"}
+MAPPING_KIND = {"IMPLEMENTS": "Implements it", "CONTRIBUTES": "Contributes to it", "MONITORS": "Monitors it",
+                "COMPENSATES": "Compensates for it"}
+COVERAGE = {"FULL": "Fully", "PARTIAL": "In part", "NONE": "Not at all", "NOT_ASSESSED": "Not assessed",
+            "NOT_APPLICABLE": "Does not apply"}
+REVIEW = {"DRAFT": "Draft", "REVIEWED": "Reviewed", "NEEDS_REVIEW": "To review"}
+GAP_KIND = {"DOCUMENTATION": "Documentation", "CONTROL_DESIGN": "Control design", "IMPLEMENTATION": "Implementation",
+            "OPERATING_EFFECTIVENESS": "Operating effectiveness", "UNVERIFIED_REQUIREMENT": "Requirement not verified"}
+GAP_STATE = {"OPEN": "Open", "IN_REMEDIATION": "Being remedied", "IMPLEMENTED": "Remedied", "VERIFIED": "Verified",
+             "CLOSED": "Closed"}
+ACTIVITY_STATE = {"NOT_STARTED": "Not started", "PLANNED": "Planned", "IN_PROGRESS": "In progress",
+                  "BLOCKED": "Blocked", "IMPLEMENTED": "Done", "VERIFIED": "Verified", "CLOSED": "Closed"}
+VERIFICATION = {"NOT_VERIFIED": "Not verified", "VERIFIED": "Verified", "VERIFICATION_FAILED": "Verification failed"}
 COLOUR = {"COMPLIANT": "good", "PARTIALLY_COMPLIANT": "warn", "NON_COMPLIANT": "bad", "NOT_VERIFIED": "warn",
           "NOT_ASSESSED": "quiet", "NOT_APPLICABLE": "quiet"}
 
@@ -226,6 +241,31 @@ class Form(QDialog):
         if ok:
             self.result_value = result
             super().accept()
+
+
+def checklist(items: Sequence[Tuple[str, Any]], ticked: Sequence[Any] = (), height: int = 90) -> QListWidget:
+    """Lines to tick, each with its key."""
+    out = QListWidget()
+    out.setMinimumHeight(height)
+    for text, key in items:
+        item = QListWidgetItem(text)
+        item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsSelectable)
+        item.setCheckState(Qt.CheckState.Checked if key in ticked else Qt.CheckState.Unchecked)
+        item.setData(Qt.ItemDataRole.UserRole, key)
+        out.addItem(item)
+    return out
+
+
+def ticked(field: QListWidget) -> List[Any]:
+    """The keys of the lines that are ticked, in their order."""
+    items = [field.item(i) for i in range(field.count())]
+    return [i.data(Qt.ItemDataRole.UserRole) for i in items if i.checkState() == Qt.CheckState.Checked]
+
+
+def tick(field: QListWidget, key: Any) -> None:
+    for i in range(field.count()):
+        if field.item(i).data(Qt.ItemDataRole.UserRole) == key:
+            field.item(i).setCheckState(Qt.CheckState.Checked)
 
 
 def words_of(field: Any) -> Optional[str]:
