@@ -8,6 +8,15 @@
   the mapping, and keeps a project's holidays. A control is chosen by its number and title from AssuranceMesh's list,
   and that is kept as its name; when AssuranceMesh is not set up or does not answer, the form says what to do. Gaps are moved on and closed with evidence, and activities are verified
   with evidence, by the same rules as over the API. *Needs attention* also opens gaps, activities and milestones.
+- A conclusion in the desktop program can rest on what AssuranceMesh has concluded about the mapped controls, also the
+  first time; before, only on what the last conclusion rested on. The form says what has happened to a control since, and
+  which have no conclusion yet. A tick (`mappings_hold` over the API) confirms the mappings that were marked for review;
+  before, the requirement stayed marked after it was assessed again.
+- The desktop program shows and makes links between requirements, such as from a customer's requirement to what a
+  subcontractor has promised, with the wording of both. The same link cannot be made twice.
+- *Needs attention* says which requirements a control is mapped to, and opens the first of them.
+- Why something must be looked at again is said in Danish in the desktop program.
+- A title in a list can be read also when the window is narrow or the owners' names are long.
 
 - An analysis request tells RiskMesh which request it is and the control status it was based on; RiskMesh 1.1
   records both with the run. An older RiskMesh, which refuses the field, is asked without it.

@@ -1,14 +1,15 @@
 """The forms: a project, a requirement, its new wording, what a person decides or concludes about it, and how far a
 control covers it. The forms of contracts, gaps and the plan are in records.py."""
 
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 
 from coremesh.errors import DomainError
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QComboBox, QListWidget, QListWidgetItem, QWidget
+from PySide6.QtWidgets import QCheckBox, QComboBox, QListWidget, QListWidgetItem, QWidget
 
 from .. import import_requirements as imp
 from ..adapters import Unavailable
+from ..assurance import attention
 from ..assurance import targets as assurance_targets
 from ..import_requirements import date_from_text
 from ..service import ContractMesh
@@ -16,11 +17,14 @@ from .i18n import tr, tr_message
 from .widgets import (
     APPLICABILITY,
     COMPLIANCE,
+    CONTROL_CONCLUSION,
+    CONTROL_DIMENSION,
     COVERAGE,
     DAYS,
     EVIDENCE,
     EVIDENCE_KIND,
     KIND,
+    LINK,
     MAPPING_KIND,
     PRIORITY,
     REVIEW,
@@ -191,17 +195,22 @@ class EvidenceReviewForm(Form):
 
 
 class AssessmentForm(Form):
-    """A person's conclusion. The evidence it rests on is ticked by hand, also when there was a conclusion before."""
+    """A person's conclusion. What it rests on is ticked by hand, also when there was a conclusion before: evidence,
+    and what AssuranceMesh has concluded about the controls the requirement is mapped to."""
 
-    def __init__(self, parent: Optional[QWidget], cm: ContractMesh, requirement: Any, last: Any = None):
+    def __init__(self, parent: Optional[QWidget], cm: ContractMesh, requirement: Any, last: Any = None,
+                 mappings: Sequence[Any] = (), assurance: Optional[Callable[[], Any]] = None):
         super().__init__(parent, tr("Assess {key}", key=requirement.key), tr(
             "Your conclusion about the current wording. Compliant and partly compliant must rest on evidence."))
         self.cm, self.requirement = cm, requirement
         self.conclusion = self.pick(tr("Conclusion"), COMPLIANCE, last.conclusion if last else "NOT_ASSESSED")
         self.why = self.words(tr("Why"))
         self.basis = QListWidget()
-        self.basis.setMinimumHeight(100)
+        self.basis.setMinimumHeight(130)
+        self.basis.setWordWrap(True)
         self.form.addRow(tr("Rests on"), self.basis)
+        mappings = [m for m in mappings if not m.ended]
+        self._offer_controls(mappings, assurance)
         self.form.addRow("", button(tr("Register evidence…"), self.register))
         self.limits = self.words(tr("Limitations"), height=50)
         self.by = self.line(tr("Assessed by"), me(cm))
@@ -210,7 +219,42 @@ class AssessmentForm(Form):
             if e.project_id in (None, requirement.project_id):
                 self._offer(e)
         for c in (last.control_assessments or []) if last else []:
-            self._item(tr("Control assessment: {name}", name=c.get("label") or c["id"]), ("control", c))
+            if c["id"] not in self.offered:
+                self._item(tr("Used before: {name}", name=c.get("label") or c["id"]), ("control", c))
+        self.marked = [m.id for m in mappings if m.needs_review]
+        self.hold = QCheckBox(tr("The mappings marked for review still hold"))
+        if self.marked:
+            self.form.addRow("", self.hold)
+
+    def _offer_controls(self, mappings: List[Any], assurance: Optional[Callable[[], Any]]) -> None:
+        """What is concluded about the mapped controls now, and what has happened since."""
+        self.offered: Set[str] = set()
+        if not mappings:
+            return
+        statuses, problem = control_statuses(self.cm, assurance)
+        without = []
+        for m in sorted(mappings, key=lambda m: natural(control_name(m.control))):
+            target, name = statuses.get(m.control["id"]) or {}, control_name(m.control)
+            found = False
+            for d in reversed(CONTROL_DIMENSION):
+                x = (target.get("dimensions") or {}).get(d) or {}
+                if not x.get("assessment_id") or x["conclusion"] == "NOT_ASSESSED":
+                    continue
+                found = True
+                if x["assessment_id"] in self.offered:          # two mappings can be to the same control
+                    continue
+                self.offered.add(x["assessment_id"])
+                text = f"{name}: {tr(CONTROL_DIMENSION[d])}: {tr(CONTROL_CONCLUSION[x['conclusion']])}"
+                since = [tr_message(w) for w in attention({"dimensions": {**NOTHING_TO_SAY, d: x}})
+                         if not w.endswith(x["conclusion"])]
+                self._item(" · ".join([f"{text} ({x['assessed_on']})", *since]), ("control", {
+                    "app": "assurancemesh", "type": "control_assessment", "id": x["assessment_id"], "label": text,
+                    "status": x["conclusion"]}))
+            if not found:
+                without.append(name)
+        for text in ([tr("Nothing is concluded in AssuranceMesh yet about: {names}", names=", ".join(without))]
+                     if without else []) + ([problem] if problem else []):
+            self.form.addRow("", label(text, "warning"))
 
     def _item(self, text: str, basis: Tuple[str, Any]) -> QListWidgetItem:
         item = QListWidgetItem(text)
@@ -237,7 +281,8 @@ class AssessmentForm(Form):
         return self.cm.assess_compliance(
             self.requirement.id, self.conclusion.currentData(), words_of(self.why) or "", words_of(self.by) or "",
             limitations=words_of(self.limits), evidence_ids=self.ticked("evidence"),
-            control_assessments=self.ticked("control"), review_by=day_of(self.review_by, tr("Assess again by")))
+            control_assessments=self.ticked("control"), review_by=day_of(self.review_by, tr("Assess again by")),
+            mappings_hold=self.marked if self.hold.isChecked() else [])
 
 
 class NoteForm(Form):
@@ -297,6 +342,26 @@ def control_choices(cm: ContractMesh, assurance: Optional[Callable[[], Any]]
             problem = tr("AssuranceMesh did not answer, so only the controls already used here can be chosen. Start "
                          "AssuranceMesh, or check its address, and try again. ({why})", why=tr_message(str(e)))
     return sorted(found.values(), key=lambda c: natural(c["label"] or c["id"])), problem
+
+
+NOTHING_TO_SAY: Dict[str, Dict[str, Any]] = {d: {
+    "conclusion": "NOT_APPLICABLE", "failed_tests_since": None, "overdue_review": None, "on_current_version": None}
+    for d in CONTROL_DIMENSION}
+
+
+def control_statuses(cm: ContractMesh, assurance: Optional[Callable[[], Any]]
+                     ) -> Tuple[Dict[str, Dict[str, Any]], Optional[str]]:
+    """The status of each control and implementation, by id: as AssuranceMesh says now, or as it was last read. With
+    them, why it could not be asked, or None."""
+    known = {x.target_id: x.status for x in cm.control_snapshots() if x.found and x.status}
+    if assurance is not None:
+        try:
+            for status in assurance().statuses():
+                known.update(assurance_targets(status))
+        except (Unavailable, DomainError, ValueError, OSError) as e:
+            return known, tr("AssuranceMesh did not answer, so the controls are shown as they were last read. ({why})",
+                             why=tr_message(str(e)))
+    return known, None
 
 
 def control_name(control: Optional[Dict[str, Any]]) -> str:
@@ -374,6 +439,39 @@ class EndMappingForm(Form):
 
     def save(self) -> Any:
         return self.cm.end_mapping(self.mapping.currentData(), words_of(self.reason) or "")
+
+
+class LinkForm(Form):
+    """A link to another requirement, such as what a subcontractor has promised so that we can keep our own."""
+
+    def __init__(self, parent: Optional[QWidget], cm: ContractMesh, requirement: Any, others: List[Any]):
+        super().__init__(parent, tr("Link {key} to a requirement", key=requirement.key), tr(
+            "For example to what a subcontractor has promised. The wording of both is then shown on each of them."))
+        self.cm, self.requirement = cm, requirement
+        self.kind = self.pick(tr("How"), LINK, "DEPENDS_ON")
+        self.other = QComboBox()
+        for r in others:
+            self.other.addItem(f"{r.key} {r.title}", r.id)
+        self.form.addRow(tr("Requirement"), self.other)
+
+    def save(self) -> Any:
+        if self.other.currentData() is None:
+            raise ValueError(tr("There is no other requirement to link to."))
+        return self.cm.link_requirements(self.requirement.id, self.other.currentData(), self.kind.currentData())
+
+
+class UnlinkForm(Form):
+    def __init__(self, parent: Optional[QWidget], cm: ContractMesh, links: List[Tuple[str, str]]):
+        super().__init__(parent, tr("Remove a link"))
+        self.cm = cm
+        self.link = QComboBox()
+        for link_id, name in links:
+            self.link.addItem(name, link_id)
+        self.form.addRow(tr("Link"), self.link)
+
+    def save(self) -> Any:
+        self.cm.unlink_requirements(self.link.currentData())
+        return True
 
 
 FIELD_NAMES = {"key": "Number", "title": "Title", "text": "Wording", "source": "Source", "section": "Section",

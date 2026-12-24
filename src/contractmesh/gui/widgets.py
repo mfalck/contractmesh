@@ -15,7 +15,6 @@ from PySide6.QtWidgets import (
     QDialog,
     QFormLayout,
     QHBoxLayout,
-    QHeaderView,
     QLabel,
     QLineEdit,
     QListWidget,
@@ -56,6 +55,15 @@ MAPPING_KIND = {"IMPLEMENTS": "Implements it", "CONTRIBUTES": "Contributes to it
                 "COMPENSATES": "Compensates for it"}
 COVERAGE = {"FULL": "Fully", "PARTIAL": "In part", "NONE": "Not at all", "NOT_ASSESSED": "Not assessed",
             "NOT_APPLICABLE": "Does not apply"}
+CONTROL_DIMENSION = {"DESIGN": "Design", "IMPLEMENTATION": "In place", "OPERATING_EFFECTIVENESS": "Works over time"}
+CONTROL_CONCLUSION = {"NOT_ASSESSED": "Not assessed", "EFFECTIVE": "Effective",
+                      "PARTIALLY_EFFECTIVE": "Partly effective", "INEFFECTIVE": "Not effective",
+                      "INSUFFICIENT_EVIDENCE": "Not enough evidence", "NOT_APPLICABLE": "Does not apply"}
+# how a requirement is linked to another, as said on the first and on the other
+LINK = {"DEPENDS_ON": "Depends on", "REFINES": "Refines", "CONFLICTS_WITH": "Conflicts with",
+        "DUPLICATES": "Says the same as"}
+LINK_BACK = {"DEPENDS_ON": "Needed by", "REFINES": "Refined by", "CONFLICTS_WITH": "Conflicts with",
+             "DUPLICATES": "Says the same as"}
 REVIEW = {"DRAFT": "Draft", "REVIEWED": "Reviewed", "NEEDS_REVIEW": "To review"}
 GAP_KIND = {"DOCUMENTATION": "Documentation", "CONTROL_DESIGN": "Control design", "IMPLEMENTATION": "Implementation",
             "OPERATING_EFFECTIVENESS": "Operating effectiveness", "UNVERIFIED_REQUIREMENT": "Requirement not verified"}
@@ -128,6 +136,9 @@ class Cell(QTableWidgetItem):
         return natural(self.text()) < natural(other.text())
 
 
+MIN_STRETCH = 220                             # the narrowest a title is shown
+
+
 class Table(QTableWidget):
     """Rows to read, each with a key. A click on a header sorts."""
 
@@ -172,11 +183,20 @@ class Table(QTableWidget):
         for c in range(self.columnCount()):
             if c != self.stretch and self.columnWidth(c) > 260:
                 self.setColumnWidth(c, 260)
-        self.horizontalHeader().setSectionResizeMode(self.stretch, QHeaderView.ResizeMode.Stretch)
+        self.widen()
         self.setSortingEnabled(True)
         self.blockSignals(False)
         if chosen is not None:
             self.choose(chosen)
+
+    def widen(self) -> None:
+        """Gives the stretched column what the others leave, but never so little that it cannot be read."""
+        others = sum(self.columnWidth(c) for c in range(self.columnCount()) if c != self.stretch)
+        self.setColumnWidth(self.stretch, max(MIN_STRETCH, self.viewport().width() - others))
+
+    def resizeEvent(self, event: Any) -> None:
+        super().resizeEvent(event)
+        self.widen()
 
     def key(self) -> Any:
         item = self.item(self.currentRow(), 0) if self.currentRow() >= 0 else None

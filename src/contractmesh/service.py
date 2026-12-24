@@ -516,7 +516,14 @@ class ContractMesh:
             if a.id == b.id:
                 raise ValidationError("A requirement cannot be linked to itself.")
             one_of(kind, ("DEPENDS_ON", "REFINES", "CONFLICTS_WITH", "DUPLICATES"), "The kind")
+            if s.scalar(select(RequirementLink).where(RequirementLink.from_id == a.id, RequirementLink.to_id == b.id,
+                                                      RequirementLink.kind == kind)):
+                raise ValidationError("The two requirements are already linked like that.")
             return self._new(s, RequirementLink(from_id=a.id, to_id=b.id, kind=kind))
+
+    def unlink_requirements(self, link_id: str) -> None:
+        with self.write() as s:
+            s.delete(self.get(s, RequirementLink, link_id))
 
     def add_note(self, requirement_id: str, text: str, kind: str = "INTERPRETATION",
                  statement: str = "JUDGEMENT") -> RequirementNote:
@@ -610,9 +617,10 @@ class ContractMesh:
                           scope: Optional[str] = None, limitations: Optional[str] = None,
                           statement: str = "JUDGEMENT", control_assessments: Sequence[Dict[str, Any]] = (),
                           evidence_ids: Sequence[str] = (), assessed_on: Any = None,
-                          review_by: Any = None) -> ComplianceAssessment:
+                          review_by: Any = None, mappings_hold: Sequence[str] = ()) -> ComplianceAssessment:
         """A person's conclusion about the current version of a requirement. Compliance is never inferred:
-        COMPLIANT must rest on evidence or control assessments the person names."""
+        COMPLIANT must rest on evidence or control assessments the person names. `mappings_hold`: the requirement's
+        mappings that were marked for review, and that the person has looked at and found to hold still."""
         with self.write() as s:
             r = self.get(s, Requirement, requirement_id)
             one_of(conclusion, models.COMPLIANCE, "The conclusion")
@@ -631,6 +639,11 @@ class ContractMesh:
                 a = self._current_applicability(s, r.id)
                 if a is None or a.state != "NOT_APPLICABLE":
                     raise ValidationError("Decide first that the requirement does not apply, with a justification.")
+            for mapping_id in mappings_hold:
+                m = self.get(s, Mapping, mapping_id)
+                if m.requirement_id != r.id or m.ended:
+                    raise ValidationError("Only the requirement's own mappings that are in force can be confirmed.")
+                m.needs_review = None
             v = self._current_version(s, r.id)
             return self._new(s, ComplianceAssessment(
                 requirement_id=r.id, version_id=v.id, conclusion=conclusion, scope=scope, rationale=rationale,
@@ -1163,7 +1176,10 @@ class ContractMesh:
             if why:
                 label = (snap.status or {}).get("label") if snap else None
                 controls.append({"id": target_id, "why": why, "label": label or next(
-                    (m.control.get("label") for m in maps if m.control["id"] == target_id), None)})
+                    (m.control.get("label") for m in maps if m.control["id"] == target_id), None),
+                    "requirements": [{"id": r["requirement"].id, "key": r["requirement"].key} for r in reqs
+                                     if r["requirement"].id in {m.requirement_id for m in maps
+                                                                if m.control["id"] == target_id}]})
         read = [x.fetched_at for i, x in snaps.items() if x.fetched_at and i in {m.control["id"] for m in maps}]
         marks = [] if filtered else self.milestones(project)       # a milestone is the project's
         return {

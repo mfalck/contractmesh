@@ -15,6 +15,7 @@ from PySide6.QtCore import Qt  # noqa: E402
 from test_import_requirements import BACKUP, book  # noqa: E402
 
 from contractmesh import adapters, cli, models  # noqa: E402
+from contractmesh import assurance as statuses  # noqa: E402
 from contractmesh import import_requirements as imp  # noqa: E402
 from contractmesh.gui import dialogs, i18n, pages, records, widgets  # noqa: E402
 from contractmesh.gui.app import MainWindow  # noqa: E402
@@ -74,7 +75,8 @@ def test_every_text_in_the_code_has_a_danish_one_with_the_same_values():
     for names in (widgets.COMPLIANCE, widgets.APPLICABILITY, widgets.KIND, widgets.PRIORITY, widgets.DAYS,
                   widgets.EVIDENCE, widgets.EVIDENCE_KIND, pages.ACTIONS, dialogs.FIELD_NAMES, widgets.CONTRACT_STATUS,
                   widgets.MAPPING_KIND, widgets.COVERAGE, widgets.REVIEW, widgets.GAP_KIND, widgets.GAP_STATE,
-                  widgets.ACTIVITY_STATE, widgets.VERIFICATION):
+                  widgets.ACTIVITY_STATE, widgets.VERIFICATION, widgets.CONTROL_DIMENSION, widgets.CONTROL_CONCLUSION,
+                  widgets.LINK, widgets.LINK_BACK):
         used |= set(names.values())
     used |= {name for name, _ in pages.PAGES} | {x[1] for x in pages.ATTENTION}
     assert sorted(used - set(danish)) == []
@@ -145,6 +147,17 @@ def test_the_requirements_are_shown_searched_and_filtered(window, cm, requiremen
     assert cells(page.table, 0) == ["SEC-4.2"]
     page.choose(requirement.id)
     assert page.table.rowCount() == 2 and page.table.key() == requirement.id
+
+
+def test_a_title_can_be_read_also_in_a_narrow_window(window, app, cm, requirement):
+    cm.update_requirement(requirement.id, owner="The one who is responsible for security", priority="CRITICAL")
+    window.resize(900, 600)
+    window.show()
+    for index in (0, GAPS, PLAN):
+        window.nav.setCurrentRow(index)
+        app.processEvents()
+        for table in window.pages[index].findChildren(widgets.Table):
+            assert table.columnWidth(table.stretch) >= widgets.MIN_STRETCH
 
 
 def test_numbers_are_sorted_as_numbers(window, cm, project):
@@ -411,6 +424,104 @@ def test_without_assurancemesh_the_form_says_what_to_do(window, cm, requirement,
                                     "control": lambda self, i: None})())
     form = dialogs.MappingForm(window, cm, requirement, None)
     assert [form.control.box.itemText(i) for i in range(form.control.box.count())] == ["CTL-01 Backup"]
+
+
+def assessed(conclusion, assessment, **more):
+    return {"conclusion": conclusion, "assessment_id": assessment, "assessed_on": "2026-03-01", **more}
+
+
+def test_a_conclusion_rests_on_the_mapped_controls_and_confirms_the_mappings(window, cm, requirement, said):
+    page = window.pages[0]
+    page.assurance = assurancemesh(("CTL-01", "Backup"), ("CTL-02", "Restore test"), ("CTL-03", "Alerts"))
+    controls = page.assurance().controls
+    controls["uuid-0"]["dimensions"] = {"DESIGN": assessed("EFFECTIVE", "a-0"),
+                                        "OPERATING_EFFECTIVENESS": assessed("EFFECTIVE", "a-1")}
+    controls["uuid-1"]["dimensions"] = {"OPERATING_EFFECTIVENESS": assessed("EFFECTIVE", "a-2")}
+    for c in controls.values():
+        cm.map_control(requirement.id, c["control"])
+    cm.sync_controls(page.assurance())
+    controls["uuid-1"]["dimensions"]["OPERATING_EFFECTIVENESS"]["failed_tests_since"] = 1
+    controls["uuid-1"]["open_findings"] = {"HIGH": 1}
+    cm.sync_controls(page.assurance())
+    window.refresh()
+    page.choose(requirement.id)
+
+    def form(assurance=page.assurance):
+        d = cm.requirement(requirement.id)
+        return dialogs.AssessmentForm(page, cm, requirement, (d["assessments"] or [None])[-1], d["mappings"], assurance)
+
+    def offered(f):
+        return [f.basis.item(i).text() for i in range(f.basis.count())]
+    f = form()
+    assert offered(f) == [
+        "CTL-01 Backup: Works over time: Effective (2026-03-01)", "CTL-01 Backup: Design: Effective (2026-03-01)",
+        "CTL-02 Restore test: Works over time: Effective (2026-03-01) · "
+        "operating effectiveness: a test failed after it was assessed"]
+    assert any("CTL-03 Alerts" in x.text() for x in f.findChildren(QtWidgets.QLabel))
+    assert offered(form(None)) == offered(form(assurancemesh(available=False))) == offered(f)     # as last read
+    f.basis.item(2).setCheckState(Qt.CheckState.Checked)
+    a = fill(f, conclusion="PARTIALLY_COMPLIANT", why="The restore took too long.")
+    assert a.control_assessments == [{
+        "app": "assurancemesh", "type": "control_assessment", "id": "a-2", "status": "EFFECTIVE",
+        "label": "CTL-02 Restore test: Works over time: Effective"}]
+    assert cm.requirements("OUT-1")[0]["needs_review"]                      # nobody has said that the mapping holds
+    f = form()
+    f.basis.item(2).setCheckState(Qt.CheckState.Checked)
+    f.hold.setChecked(True)
+    fill(f, conclusion="PARTIALLY_COMPLIANT", why="The restore took too long.")
+    assert cm.requirements("OUT-1")[0]["needs_review"] is None and form().marked == [] and said == []
+    controls["uuid-1"]["dimensions"]["OPERATING_EFFECTIVENESS"]["assessment_id"] = "a-3"
+    assert offered(form())[-1] == "Used before: CTL-02 Restore test: Works over time: Effective"
+
+
+def test_why_something_must_be_looked_at_is_said_in_danish():
+    i18n.set_language("da")
+    old = {"state": "ACTIVE", "version": 1, "in_place": "PLANNED", "implementations": {}, "open_findings": 0,
+           "dimensions": {d: assessed("EFFECTIVE", "a", failed_tests_since=0, overdue_review=False,
+                                      on_current_version=True) for d in statuses.DIMENSIONS}}
+    new = {"state": "RETIRED", "version": 2, "in_place": "IMPLEMENTED", "implementations": {"x": 1}, "open_findings": 1,
+           "dimensions": {d: assessed("PARTIALLY_EFFECTIVE", "b", failed_tests_since=1, overdue_review=True,
+                                      on_current_version=False) for d in statuses.DIMENSIONS}}
+    reasons = [*statuses.changes(old, new), *statuses.attention(new), "it is no longer in AssuranceMesh",
+               "it is in AssuranceMesh again", "it was changed on 2026-03-01, after this was recorded"]
+    assert len(reasons) == 30
+    for r in reasons:
+        assert i18n.tr_message(r) != r
+        assert not any(w in i18n.tr_message(r) for w in ("EFFECTIVE", "RETIRED", "assessed", " was ", "effectiveness"))
+    both = "The control changed: a test of design failed after it was assessed; open findings: 1 (was 0)"
+    assert i18n.tr_message(f"{both}; {both}") == "; ".join(2 * [
+        "Kontrollen er ændret: en test af design er ikke bestået, efter at den blev vurderet; åbne fund: 1 (før 0)"])
+
+
+def test_requirements_are_linked_and_each_shows_the_other(window, cm, requirement, said, monkeypatch):
+    page = window.pages[0]
+    other = cm.create_requirement("OUT-1", "U-5.1", "Notice", "We are told within 24 hours.", source_reference="Annex")
+    window.refresh()
+    page.choose(requirement.id)
+    assert not page.buttons[9].isEnabled()
+    monkeypatch.setattr(dialogs.LinkForm, "exec", lambda f: fill(f, other=other.id) is not None)
+    page.link()
+    assert "Depends on U-5.1 Notice" in page.text.toPlainText()
+    assert "We are told within 24 hours." in page.text.toPlainText()
+    page.choose(other.id)
+    assert f"Needed by {requirement.key}" in page.text.toPlainText() and said == []
+    page.choose(requirement.id)
+    page.link()
+    assert "already linked" in said.pop()
+    monkeypatch.setattr(dialogs.UnlinkForm, "exec", lambda f: fill(f) is not None)
+    page.unlink()
+    assert "U-5.1" not in page.text.toPlainText() and not page.buttons[9].isEnabled() and said == []
+
+
+def test_a_control_to_look_at_opens_its_requirement(window, cm, requirement, said):
+    cm.map_control(requirement.id, {"app": "assurancemesh", "type": "control", "id": "u", "label": "CTL-01 Backup"})
+    window.nav.setCurrentRow(ATTENTION)
+    page = window.pages[ATTENTION]
+    page.kinds.choose("controls_to_review")
+    assert cells(page.items, 3) == [f"requirement {requirement.key}; never read from AssuranceMesh"]
+    page.items.setCurrentCell(0, 0)
+    page.open_item()
+    assert window.stack.currentIndex() == 0 and window.pages[0].table.key() == requirement.id and said == []
 
 
 def test_a_gap_from_a_requirement_to_closed(window, cm, project, requirement, said, monkeypatch):
