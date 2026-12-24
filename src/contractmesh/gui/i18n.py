@@ -51,6 +51,8 @@ def tr_message(message: str) -> str:
         m = pattern.match(message)
         if m:
             return _with_parts(translation, list(m.groups()))
+    if "; " in message:                       # several reasons in one
+        return "; ".join(tr_message(part) for part in message.split("; "))
     return message
 
 

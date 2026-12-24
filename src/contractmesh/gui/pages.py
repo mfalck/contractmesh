@@ -33,6 +33,8 @@ from .widgets import (
     DAYS,
     EVIDENCE,
     KIND,
+    LINK,
+    LINK_BACK,
     PRIORITY,
     Table,
     button,
@@ -71,13 +73,14 @@ class RequirementsPage(Page):
             (tr("Assess…"), self.assess), (tr("Does it apply?…"), self.decide), (tr("Note…"), self.note),
             (tr("New wording…"), self.revise), (tr("Edit…"), self.edit))]
         self.buttons += [button(name, slot) for name, slot in (
-            (tr("Map to a control…"), self.map), (tr("End a mapping…"), self.unmap), (tr("New gap…"), self.new_gap))]
+            (tr("Map to a control…"), self.map), (tr("End a mapping…"), self.unmap), (tr("New gap…"), self.new_gap),
+            (tr("Link to a requirement…"), self.link), (tr("Remove a link…"), self.unlink))]
         self.answer = button(tr("Answer question…"), self.answer_question)
         side = QWidget()
         column = QVBoxLayout(side)
         column.setContentsMargins(0, 0, 0, 0)
         column.addWidget(self.text, 1)
-        for part in (self.buttons[:3], [*self.buttons[3:5], self.answer], self.buttons[5:]):
+        for part in (self.buttons[:3], [*self.buttons[3:5], self.answer], self.buttons[5:8], self.buttons[8:]):
             line = QHBoxLayout()
             for b in part:
                 line.addWidget(b)
@@ -150,7 +153,18 @@ class RequirementsPage(Page):
         for b in self.buttons:
             b.setEnabled(self.shown is not None)
         self.buttons[6].setEnabled(bool(self.shown and any(not m.ended for m in self.shown["mappings"])))
+        self.buttons[9].setEnabled(bool(self.links()))
         self.answer.setVisible(self.question() is not None)
+
+    def links(self) -> List[Tuple[str, str, Dict[str, Any]]]:
+        """Each link of the requirement that is shown: its id, how it is linked, and the row of the other one."""
+        rows, out = {x["requirement"].id: x for x in self.rows}, []
+        for x in self.shown["links"] if self.shown else []:
+            first = x.from_id == self.shown["requirement"].id if self.shown else False
+            other = rows.get(x.to_id if first else x.from_id)
+            if other is not None:
+                out.append((x.id, tr((LINK if first else LINK_BACK)[x.kind]), other))
+        return sorted(out, key=lambda x: (x[1], natural(x[2]["requirement"].key)))
 
     def question(self) -> Any:
         notes = self.shown["notes"] if self.shown else []
@@ -197,6 +211,10 @@ class RequirementsPage(Page):
                     out.append(noted(tr("Not answered"), "#b45309"))
                 if on(n):
                     out.append(noted(on(n).strip(" ·")))
+        for _, how, other in self.links():
+            out += [heading(f"{how} {other['requirement'].key} {other['requirement'].title}"),
+                    wording(other["version"].text), noted(" · ".join(str(x) for x in (
+                        tr(COMPLIANCE[other["compliance"]]), other["deadline"]) if x))]
         maps = [m for m in d["mappings"] if not m.ended]
         for title, names in ((tr("Controls"), [dialogs.mapping_text(m) for m in maps]),
                              (tr("Gaps"), [f"{g.key} {g.description}" for g in d["gaps"] if g.state != "CLOSED"]),
@@ -232,7 +250,8 @@ class RequirementsPage(Page):
     def assess(self) -> None:
         if self.shown:
             last = self.shown["assessments"][-1] if self.shown["assessments"] else None
-            form = dialogs.AssessmentForm(self, self.cm, self.shown["requirement"], last)
+            form = dialogs.AssessmentForm(self, self.cm, self.shown["requirement"], last, self.shown["mappings"],
+                                          self.assurance)
             self.ask(form)
 
     def note(self) -> None:
@@ -246,6 +265,16 @@ class RequirementsPage(Page):
     def unmap(self) -> None:
         if self.shown:
             self.ask(dialogs.EndMappingForm(self, self.cm, [m for m in self.shown["mappings"] if not m.ended]))
+
+    def link(self) -> None:
+        if self.shown:
+            r = self.shown["requirement"]
+            self.ask(dialogs.LinkForm(self, self.cm, r, [
+                x["requirement"] for x in self.rows if x["requirement"].id != r.id]))
+
+    def unlink(self) -> None:
+        self.ask(dialogs.UnlinkForm(self, self.cm, [
+            (i, f"{how} {x['requirement'].key} {x['requirement'].title}") for i, how, x in self.links()]))
 
     def new_gap(self) -> None:
         if self.shown:
@@ -295,8 +324,7 @@ ATTENTION: Tuple[Tuple[str, str, str, bool], ...] = (
 class AttentionPage(Page):
     def __init__(self, cm: ContractMesh):
         super().__init__(cm, tr("Needs attention"), tr(
-            "Deadlines, and what must be looked at again. Double-click a requirement to open it, or evidence to "
-            "review it."))
+            "Deadlines, and what must be looked at again. Double-click a row to open it, or evidence to review it."))
         self.board: Dict[str, Any] = {}
         self.within = QComboBox()
         for n in (30, 90, 180):
@@ -366,6 +394,10 @@ class AttentionPage(Page):
         if "evidence" in x:
             return ", ".join(sorted({tr(EVIDENCE[state]) for state in x["evidence"].values()}))
         why = x.get("why") or ""
+        if "/activities/" in x.get("href", ""):         # someone's own words
+            return str(why)
+        if x.get("requirements"):
+            why = [tr("requirement {keys}", keys=", ".join(r["key"] for r in x["requirements"])), *why]
         return "; ".join(tr_message(w) for w in why) if isinstance(why, list) else tr_message(str(why))
 
     def open_item(self, *_: Any) -> None:
@@ -376,6 +408,8 @@ class AttentionPage(Page):
         kind = next((k for part, k in places if part in where), None)
         if kind:
             self.open_record.emit(kind, item["id"])
+        elif item and item.get("requirements"):         # a control: the first requirement that is mapped to it
+            self.open_record.emit("requirement", item["requirements"][0]["id"])
         elif "/evidence/" in where:
             ok, found = guarded(self, lambda: next((e for e in self.cm.evidence() if e.id == item["id"]), None))
             if ok and found is not None:
