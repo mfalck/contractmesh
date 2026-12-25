@@ -27,8 +27,9 @@ audit_sql.keep_history(AuditedSession, {
     models.RequirementNote: {"superseded", "answer", "answered_by", "answered_on"},
     models.EvidenceReview: set(),
     models.EvidenceCorrection: set(),
+    models.ActivityDecision: set(),
 }, never_deleted=(models.RequirementVersion, models.Applicability, models.Mapping, models.ComplianceAssessment,
-                  models.EvidenceReview, models.EvidenceCorrection))
+                  models.EvidenceReview, models.EvidenceCorrection, models.ActivityDecision))
 
 
 @event.listens_for(AuditedSession, "before_flush")

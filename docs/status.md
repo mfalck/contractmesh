@@ -16,6 +16,7 @@ the specification, control assurance, is in [AssuranceMesh](https://github.com/m
 | 7 | Design, implementation and operation apart | AssuranceMesh `test_the_three_dimensions_are_concluded_apart_and_in_order` |
 | 8 | Evidence on assessments | as 5, and as 7 |
 | 9 | Control finding | AssuranceMesh `test_findings_close_with_evidence_and_acceptance_is_recorded_not_made` |
+| | An activity is verified by someone else, one version at a time; what is due soon | `test_activities.py` |
 | 10–12 | Gap, activities, risk | `test_9_to_12_gap_activity_and_risk` |
 | 13, 14 | Analysis through the adapter; reference kept | `test_13_and_14_risk_analysis_goes_through_the_adapter_and_is_kept` (with a mock) |
 | 15 | Dashboard | `test_15_the_dashboard_lists_what_needs_attention`, `test_dashboard.py` |

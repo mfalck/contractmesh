@@ -331,6 +331,8 @@ ATTENTION: Tuple[Tuple[str, str, str, bool], ...] = (
     ("evidence_not_reviewed", "Evidence not reviewed", "", False),
     ("controls_to_review", "Control or objective to look at", "", False),
     ("risks_to_reassess", "Risk to reassess in RiskMesh", "", False),
+    ("activities_soon", "Activity due soon", "due", False),
+    ("gaps_soon", "Gap due soon", "target_date", False),
     ("activities_not_verified", "Activity done, not verified", "", False),
     ("undated_deadlines", "Deadline without a commencement date", "", False),
     ("undated_milestones", "Milestone without a date", "", False),

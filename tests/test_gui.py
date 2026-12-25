@@ -650,17 +650,24 @@ def test_a_milestone_and_an_activity_from_planned_to_verified(window, cm, projec
     assert form.state.findData("VERIFIED") == -1
     assert fill(form, state="BLOCKED") is None and "blocks" in said[-1]
     a = fill(records.ActivityStateForm(page, cm, a), state="IMPLEMENTED", done_on="2026-02-01")
-    assert a.completed_on == dt.date(2026, 2, 1)
+    assert (a.completed_on, a.done_by) == (dt.date(2026, 2, 1), "Operations")
     window.refresh()
     assert page.buttons[2].isEnabled()
     e = cm.register_evidence("Restore log", "Case 10", project_id=project.id)
     form = records.VerifyForm(page, cm, a)
     widgets.tick(form.evidence.list, e.id)
-    a = fill(form, outcome="VERIFIED", by="Auditor")
+    assert fill(form, outcome="VERIFIED", by="operations") is None and "Nobody verifies their own work" in said.pop()
+    a = fill(form, outcome="VERIFIED", by="Auditor", comment="Read the log")
     assert (a.state, a.verification, a.verified_by, a.evidence_ids) == ("VERIFIED", "VERIFIED", "Auditor", [e.id])
     fill(records.MilestoneForm(page, cm, project.id, m), reached="2026-01-20")
     window.refresh()
     assert cells(page.milestone_table, 3) == ["2026-01-20"] and cells(page.table, 5) == ["Verified"]
+    text = page.text.toPlainText()
+    assert "Verified: version 2" in text and "Read the log" in text and "It said then" not in text
+    fill(records.ActivityForm(page, cm, project.id, a), description="Run two restore tests")
+    window.refresh()
+    text = page.text.toPlainText()
+    assert cells(page.table, 2) == ["In progress"] and "It said then" in text and "Run a restore test" in text
 
 
 def test_what_needs_attention_opens_gaps_and_activities(window, cm, project, said):
