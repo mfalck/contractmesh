@@ -59,6 +59,9 @@ CONTROL_DIMENSION = {"DESIGN": "Design", "IMPLEMENTATION": "In place", "OPERATIN
 CONTROL_CONCLUSION = {"NOT_ASSESSED": "Not assessed", "EFFECTIVE": "Effective",
                       "PARTIALLY_EFFECTIVE": "Partly effective", "INEFFECTIVE": "Not effective",
                       "INSUFFICIENT_EVIDENCE": "Not enough evidence", "NOT_APPLICABLE": "Does not apply"}
+OBJECTIVE_CONCLUSION = {"NOT_ASSESSED": "Not assessed", "MET": "Met", "PARTIALLY_MET": "Partly met",
+                        "NOT_MET": "Not met", "INSUFFICIENT_EVIDENCE": "Not enough evidence"}
+COMPARISON = {"AT_LEAST": "At least", "AT_MOST": "At most"}
 # how a requirement is linked to another, as said on the first and on the other
 LINK = {"DEPENDS_ON": "Depends on", "REFINES": "Refines", "CONFLICTS_WITH": "Conflicts with",
         "DUPLICATES": "Says the same as"}

@@ -4,6 +4,10 @@
 
 ### Added
 
+- A requirement can be mapped to a control objective in AssuranceMesh, as to a control. It then shows the target, the last
+  measurement, who is responsible and the conclusion made there. A compliance conclusion can rest on that conclusion.
+  `sync` flags what rests on an objective when its conclusion, target or controls changed, or it was measured off the target
+  since. It needs an AssuranceMesh with control objectives; with an earlier one the controls are read as before.
 - Every review of evidence is kept, with who made it, when, and what it looked at; before, a new review replaced the
   last. A reference that was registered wrongly can be corrected with a reason. What it was is kept, and a review of
   something else than what is now registered is marked until someone reviews it again. On the new *Evidence* page, and

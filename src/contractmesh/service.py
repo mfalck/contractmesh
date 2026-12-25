@@ -581,12 +581,12 @@ class ContractMesh:
                     coverage: str = "NOT_ASSESSED", rationale: Optional[str] = None,
                     evidence_ids: Sequence[str] = (), review: str = "DRAFT", reviewed_by: Optional[str] = None,
                     reviewed_on: Any = None) -> Mapping:
-        """Records how far a control covers the requirement. A mapping to the same control that is in force is
-        replaced (and kept)."""
+        """Records how far a control, or a control objective, covers the requirement. A mapping to the same one that
+        is in force is replaced (and kept)."""
         with self.write() as s:
             r = self.get(s, Requirement, requirement_id)
             target = ref(control, "The control", "assurancemesh")
-            one_of(target["type"], ("control", "control_implementation"), "The control's type")
+            one_of(target["type"], ("control", "control_implementation", assurance.OBJECTIVE), "The control's type")
             one_of(kind, models.MAPPING_KINDS, "The kind")
             one_of(coverage, models.COVERAGE, "The coverage")
             one_of(review, models.REVIEW, "The review")
@@ -706,7 +706,8 @@ class ContractMesh:
         for rid in set(s.scalars(select(ComplianceAssessment.requirement_id))):
             c = self._current_assessment(s, rid)
             for x in (c.control_assessments or []) if c else []:
-                out |= owners.get(x["id"], set()) if x.get("type") == "control_assessment" else {x["id"]}
+                of_one = x.get("type") in ("control_assessment", "objective_assessment")
+                out |= owners.get(x["id"], set()) if of_one else {x["id"]}
         return out
 
     def sync_controls(self, adapter: Any) -> Dict[str, Any]:
@@ -760,7 +761,8 @@ class ContractMesh:
                 if what:
                     text = "; ".join(what)
                     ids = assurance.assessment_ids(old) | assurance.assessment_ids(new)
-                    flagged = self._flag_control(s, target_id, f"The control changed: {text}", ids, before)
+                    kind = "objective" if (new or old or {}).get("type") == assurance.OBJECTIVE else "control"
+                    flagged = self._flag_control(s, target_id, f"The {kind} changed: {text}", ids, before)
                     if before is None or flagged["mappings"] or flagged["assessments"]:
                         snap.changed_on, snap.change = now, text
                         out["changed"].append({"id": target_id, "label": (new or old or {}).get("label"),

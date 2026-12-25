@@ -69,7 +69,8 @@ database as the command line; its address is shown at the bottom left.
   and closed with the evidence that the criteria are met. On the Requirements page, *Map to a control…* links a
   requirement to a control or an implementation chosen by its number and title from AssuranceMesh (set
   `CONTRACTMESH_ASSURANCEMESH_URL`; without it only the controls already used here are offered, and the form says so),
-  *End a mapping…* ends one with a reason, and *New gap…* opens a gap for the requirement. *Link to a risk…*, on a gap
+  A requirement can also be mapped to one of AssuranceMesh's control objectives: it then shows the target, the last
+  measurement, who is responsible and the conclusion made there, as last read. *End a mapping…* ends one with a reason, and *New gap…* opens a gap for the requirement. *Link to a risk…*, on a gap
   or a requirement, says that it may give rise to a risk in RiskMesh, chosen by its name from RiskMesh's list (set
   `CONTRACTMESH_RISKMESH_URL`; without it, or when RiskMesh does not answer, only the risks already linked here are
   offered, and the form says so).
@@ -146,7 +147,8 @@ $env:CONTRACTMESH_ASSURANCEMESH_TOKEN = "<an AssuranceMesh API token with the ro
 py -m contractmesh.cli sync
 ```
 
-`sync` reads the controls' status and flags the mappings and conclusions that rest on a control that changed. It changes
+`sync` reads the status of the controls and control objectives, and flags the mappings and conclusions that rest on one
+that changed. It changes
 no conclusion. Run it regularly, e.g. daily with the Task Scheduler: between two runs, a control that failed is not seen
 here. The dashboard shows when the controls were last read.
 

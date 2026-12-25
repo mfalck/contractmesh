@@ -9,13 +9,14 @@ from PySide6.QtWidgets import QCheckBox, QComboBox, QListWidget, QListWidgetItem
 
 from .. import import_requirements as imp
 from ..adapters import Unavailable
-from ..assurance import attention
+from ..assurance import OBJECTIVE, attention
 from ..assurance import targets as assurance_targets
 from ..import_requirements import date_from_text
 from ..service import ContractMesh
 from .i18n import tr, tr_message
 from .widgets import (
     APPLICABILITY,
+    COMPARISON,
     COMPLIANCE,
     CONTROL_CONCLUSION,
     CONTROL_DIMENSION,
@@ -26,6 +27,7 @@ from .widgets import (
     KIND,
     LINK,
     MAPPING_KIND,
+    OBJECTIVE_CONCLUSION,
     PRIORITY,
     REVIEW,
     Form,
@@ -235,6 +237,12 @@ class AssessmentForm(Form):
         without = []
         for m in sorted(mappings, key=lambda m: natural(control_name(m.control))):
             target, name = statuses.get(m.control["id"]) or {}, control_name(m.control)
+            if target.get("type") == OBJECTIVE:
+                if not target.get("assessment_id"):
+                    without.append(name)
+                elif target["assessment_id"] not in self.offered:
+                    self._offer_objective(target, name)
+                continue
             found = False
             for d in reversed(CONTROL_DIMENSION):
                 x = (target.get("dimensions") or {}).get(d) or {}
@@ -255,6 +263,14 @@ class AssessmentForm(Form):
         for text in ([tr("Nothing is concluded in AssuranceMesh yet about: {names}", names=", ".join(without))]
                      if without else []) + ([problem] if problem else []):
             self.form.addRow("", label(text, "warning"))
+
+    def _offer_objective(self, x: Dict[str, Any], name: str) -> None:
+        self.offered.add(x["assessment_id"])
+        text = f"{name}: {tr(OBJECTIVE_CONCLUSION[x['conclusion']])}"
+        since = [tr_message(w) for w in attention(x) if not w.endswith(f": {x['conclusion']}")]
+        self._item(" · ".join([f"{text} ({x['assessed_on']})", *since]), ("control", {
+            "app": "assurancemesh", "type": "objective_assessment", "id": x["assessment_id"], "label": text,
+            "status": x["conclusion"]}))
 
     def _item(self, text: str, basis: Tuple[str, Any]) -> QListWidgetItem:
         item = QListWidgetItem(text)
@@ -312,11 +328,12 @@ class AnswerForm(Form):
 # -- how far a control covers a requirement ------------------------------------------------------------------
 
 def known_controls(cm: ContractMesh) -> List[Dict[str, Any]]:
-    """The controls and implementations in AssuranceMesh that something here already refers to, as references."""
+    """The controls, implementations and control objectives in AssuranceMesh that something here already refers to, as
+    references."""
     out = []
     for snap in cm.control_snapshots():
         status = snap.status or {}
-        if snap.found and status.get("type") in ("control", "control_implementation"):
+        if snap.found and status.get("type") in ("control", "control_implementation", OBJECTIVE):
             out.append({"app": "assurancemesh", "type": status["type"], "id": snap.target_id,
                         "label": status.get("label")})
     return out
@@ -368,6 +385,24 @@ def control_name(control: Optional[Dict[str, Any]]) -> str:
     return str((control or {}).get("label") or (control or {}).get("id") or "")
 
 
+def amount(value: Any, unit: Optional[str] = None) -> str:
+    return f"{value:.10g}" + (f" {unit}" if unit else "")
+
+
+def objective_lines(x: Dict[str, Any]) -> List[Tuple[str, str]]:
+    """What AssuranceMesh last said about a control objective, as names and values."""
+    last = x["last_measurement"]
+    measured = tr("Not measured")
+    if last:
+        measured = (f"{amount(last['value'], x['unit'])} ({last['period_end'] or last['measured_on']}), "
+                    + (tr("reaches the target") if last["reaches_target"] else tr("off the target")))
+    return [(tr("What is measured"), x["measure"]),
+            (tr("Target"), f"{tr(COMPARISON[x['comparison']])} {amount(x['target'], x['unit'])}"),
+            (tr("Last measured"), measured), (tr("Conclusion"), tr(OBJECTIVE_CONCLUSION[x["conclusion"]])),
+            (tr("Responsible"), x["owner"] or ""),
+            (tr("Controls"), ", ".join(c["label"] or c["key"] for c in x["controls"].values()) or tr("None"))]
+
+
 def mapping_text(m: Any) -> str:
     out = f"{control_name(m.control)}: {tr(MAPPING_KIND[m.kind])}, {tr('covers it')} {tr(COVERAGE[m.coverage]).lower()}"
     if m.review != "REVIEWED":
@@ -379,8 +414,10 @@ class ControlChoice:
     """A control chosen by its number and title, from AssuranceMesh's list. Nobody types an id."""
 
     def __init__(self, form: Form, cm: ContractMesh, assurance: Optional[Callable[[], Any]],
-                 current: Optional[Dict[str, Any]] = None, optional: bool = False):
+                 current: Optional[Dict[str, Any]] = None, optional: bool = False, objectives: bool = False):
         self.known, self.problem = control_choices(cm, assurance)
+        self.known = [c for c in self.known if objectives or c["type"] != OBJECTIVE]
+        self.known.sort(key=lambda c: c["type"] == OBJECTIVE)              # after the controls, each still by number
         if current and current["id"] not in {c["id"] for c in self.known}:
             self.known.insert(0, current)
         self.optional = optional
@@ -388,8 +425,9 @@ class ControlChoice:
         if optional:
             self.box.addItem(tr("None"), None)
         for c in self.known:
-            self.box.addItem(control_name(c), c["id"])
-        form.form.addRow(tr("Control"), self.box)
+            objective = c["type"] == OBJECTIVE
+            self.box.addItem(tr("Objective: {name}", name=control_name(c)) if objective else control_name(c), c["id"])
+        form.form.addRow(tr("Control or objective") if objectives else tr("Control"), self.box)
         if self.problem:
             self.note = label(self.problem, "warning")
             form.form.addRow("", self.note)
@@ -405,15 +443,16 @@ class ControlChoice:
 
 
 class MappingForm(Form):
-    """How far a control covers the requirement. A mapping to the same control is replaced, and kept."""
+    """How far a control, or a control objective, covers the requirement. A mapping to the same one is replaced, and
+    kept."""
 
     def __init__(self, parent: Optional[QWidget], cm: ContractMesh, requirement: Any,
                  assurance: Optional[Callable[[], Any]] = None):
         super().__init__(parent, tr("Map {key} to a control", key=requirement.key), tr(
-            "Your judgement of how far the control covers the requirement. It does not make the requirement "
-            "compliant: that is concluded on its own."))
+            "Your judgement of how far the control, or the control objective, covers the requirement. It does not make "
+            "the requirement compliant: that is concluded on its own."))
         self.cm, self.requirement = cm, requirement
-        self.control = ControlChoice(self, cm, assurance)
+        self.control = ControlChoice(self, cm, assurance, objectives=True)
         self.kind = self.pick(tr("How"), MAPPING_KIND, "IMPLEMENTS")
         self.coverage = self.pick(tr("Covers it"), COVERAGE, "NOT_ASSESSED")
         self.why = self.words(tr("Why"), None, tr("needed when it covers it fully, in part or not at all"))
