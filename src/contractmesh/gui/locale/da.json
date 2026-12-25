@@ -365,7 +365,6 @@
  "Result": "Resultat",
  "Severity": "Alvor",
  "Someone other than the one who did it checks that it is done. Verified needs evidence.": "En anden end den, der udførte den, kontrollerer, at den er udført. Verificeret kræver bevis.",
- "Something to do about one or more gaps. Done and verified are recorded apart.": "Noget, der skal gøres ved et eller flere gaps. Udført og verificeret registreres hver for sig.",
  "Start": "Start",
  "State": "Tilstand",
  "Status": "Status",
@@ -614,5 +613,15 @@
  "the conclusion on the objective: {}": "konklusionen på kontrolmålet: {!}",
  "the objective was concluded on an earlier target": "kontrolmålet er vurderet ud fra et tidligere mål",
  "no control serves the objective": "ingen kontrol bidrager til kontrolmålet",
- "of the control {}, {} is {}": "for kontrollen {} er {!} {!}"
+ "of the control {}, {} is {}": "for kontrollen {} er {!} {!}",
+ "Done by": "Udført af",
+ "someone else verifies it": "en anden verificerer den",
+ "Comment": "Kommentar",
+ "It said then:": "Dengang stod der:",
+ "{result}: version {n}": "{result}: version {n}",
+ "Activity due soon": "Aktivitet med frist snart",
+ "Gap due soon": "Gap med frist snart",
+ "Something to do about one or more gaps. Done and verified are recorded apart. If one that was done gets another wording or other gaps, it must be done and verified again.": "Noget, der skal gøres ved et eller flere gaps. Udført og verificeret registreres hver for sig. Får en udført aktivitet en anden ordlyd eller andre gaps, skal den udføres og verificeres igen.",
+ "The activity was changed: it is now version {}. Read it again first.": "Aktiviteten er ændret: Den er nu version {}. Læs den igen først.",
+ "Nobody verifies their own work: someone else than the one who did it must.": "Ingen verificerer sit eget arbejde: Det skal en anden end den, der udførte det."
 }

@@ -26,8 +26,10 @@ def owned(project_id: str) -> List[Tuple[Any, Any]]:
     contracts = select(m.Contract.id).where(m.Contract.project_id == project_id)
     documents = select(m.ContractDocument.id).where(m.ContractDocument.contract_id.in_(contracts))
     evidence = select(m.Evidence.id).where(m.Evidence.project_id == project_id)
+    activities = select(m.Activity.id).where(m.Activity.project_id == project_id)
     return [
         (m.RiskLink, or_(m.RiskLink.gap_id.in_(gaps), m.RiskLink.requirement_id.in_(requirements))),
+        (m.ActivityDecision, m.ActivityDecision.activity_id.in_(activities)),
         (m.Activity, m.Activity.project_id == project_id),
         (m.AnalysisRequest, m.AnalysisRequest.project_id == project_id),
         (m.Milestone, m.Milestone.project_id == project_id),

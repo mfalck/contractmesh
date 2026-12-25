@@ -78,7 +78,10 @@ database as the command line; its address is shown at the bottom left.
   *Correct…* is for a reference that was registered wrongly: what it was is kept too, and a review of something else
   than what is now registered is marked, until someone reviews it again.
 - **Plan:** milestones, and the activities that close the gaps, with dates or days after the commencement date. An
-  activity is marked done, and then verified by someone with evidence.
+  activity is marked done, and then verified with evidence by someone else than the one who did it. What was verified is
+  kept, version by version; other wording or gaps mean that it must be done and verified again, other evidence that it
+  must be verified again. With a login, the account that marked it done is refused too; without one it rests on the names
+  people type.
 - **Needs attention:** deadlines, and what must be looked at again. Double-click a requirement, gap or activity to open
   it, or evidence to review it.
 - **From Excel:** choose a workbook, see what each row becomes, and store it. Columns that are not recognised are chosen

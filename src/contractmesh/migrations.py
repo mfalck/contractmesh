@@ -33,7 +33,7 @@ from . import models
 
 log = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 BASELINE = 1            # the schema of 0.1.0, which did not record a version
 META = Table("contractmesh_meta", MetaData(), Column("key", String(64), primary_key=True),
              Column("value", String(255)))
@@ -80,7 +80,16 @@ def _3_evidence_history(conn: Connection) -> None:
     add_column(conn, "evidence", "corrected_since_review")
 
 
-MIGRATIONS: Dict[int, Callable[[Connection], None]] = {2: _2_long_locations, 3: _3_evidence_history}
+def _4_activity_decisions(conn: Connection) -> None:
+    """Version 4: an activity has versions, says who did it, and keeps each verification as a record of its own
+    (create_all adds the table). Who did an earlier one is not known."""
+    add_column(conn, "activities", "version", 1)
+    add_column(conn, "activities", "done_by")
+    add_column(conn, "activities", "done_account")
+
+
+MIGRATIONS: Dict[int, Callable[[Connection], None]] = {
+    2: _2_long_locations, 3: _3_evidence_history, 4: _4_activity_decisions}
 
 
 def version(conn: Connection) -> Optional[int]:

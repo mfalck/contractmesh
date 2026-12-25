@@ -9,7 +9,7 @@ a person records the new conclusion.
 
 import contextlib
 import datetime as dt
-from typing import Any, ClassVar, Dict, Iterator, List, Optional, Sequence, Set, Type, TypeVar
+from typing import Any, ClassVar, Dict, Iterator, List, Optional, Sequence, Set, Tuple, Type, TypeVar
 
 from coremesh import caller as callers
 from coremesh import sql as audit_sql
@@ -24,6 +24,7 @@ from . import assurance, db, deadlines, models, project_data
 from . import backup as backups
 from .models import (
     Activity,
+    ActivityDecision,
     AnalysisRequest,
     Applicability,
     ComplianceAssessment,
@@ -52,6 +53,7 @@ from .sso import SESSION_TOKEN as SESSION_PREFIX
 T = TypeVar("T", bound=models.Base)
 ROLES = Roles("viewer", "editor", "admin")
 API = "/api/v1"
+DONE_STATES = ("IMPLEMENTED", "VERIFIED", "CLOSED")          # of an activity
 APPS = ("riskmesh", "assurancemesh", "contractmesh")
 
 
@@ -77,6 +79,10 @@ def ref(value: Any, what: str = "The reference", app: Optional[str] = None) -> D
         raise ValidationError(f"{what} must be in {app}.")
     out["label"] = str(out["label"]) if out["label"] is not None else None
     return out
+
+
+def _name(name: Optional[str]) -> str:
+    return " ".join((name or "").split()).casefold()
 
 
 def _date(value: Any, what: str) -> Optional[dt.date]:
@@ -1034,11 +1040,34 @@ class ContractMesh:
             return a
 
     def update_activity(self, activity_id: str, reason: Optional[str] = None, **fields: Any) -> Activity:
+        """What is to be done, and for what, is what someone verified: when that changes, an activity that was done goes
+        back to being worked on. Other evidence needs a new verification."""
         with self.write(reason) as s:
             a = self.get(s, Activity, activity_id)
+
+            def said() -> Tuple[Any, ...]:
+                return a.description, sorted(a.gap_ids or []), sorted(a.requirement_ids or [])
+            before, evidence = said(), sorted(a.evidence_ids or [])
             self._apply(a, fields, self.ACTIVITY_FIELDS)
             self._check_activity(s, a)
+            if said() != before and a.state in DONE_STATES:
+                self._not_done(a, "IN_PROGRESS")
+            elif sorted(a.evidence_ids or []) != evidence and a.state in ("VERIFIED", "CLOSED"):
+                a.state = "IMPLEMENTED"
+                a.verification, a.verified_by, a.verified_on = "NOT_VERIFIED", None, None
+            if (said(), sorted(a.evidence_ids or [])) != (before, evidence):
+                a.version = (a.version or 1) + 1
             return a
+
+    @staticmethod
+    def _not_done(a: Activity, state: str) -> None:
+        a.state, a.completed_on, a.done_by, a.done_account = state, None, None, None
+        a.verification, a.verified_by, a.verified_on = "NOT_VERIFIED", None, None
+
+    def _account(self) -> Optional[str]:
+        """Who is signed in, whatever name is typed. None without a login: then there is only the name."""
+        c = self.caller
+        return (c.actor_id or c.actor) if c.role is not None else None
 
     def _check_activity(self, s: Session, a: Activity) -> None:
         for g in a.gap_ids or []:
@@ -1061,8 +1090,9 @@ class ContractMesh:
             todo.extend(self.get(s, Activity, other).depends_on or [])
 
     def set_activity_state(self, activity_id: str, state: str, reason: Optional[str] = None,
-                           completed_on: Any = None) -> Activity:
-        """Implementation states. VERIFIED and CLOSED need a verification: see verify_activity."""
+                           completed_on: Any = None, done_by: Optional[str] = None) -> Activity:
+        """Implementation states. IMPLEMENTED says who did it: the owner, unless another is named.
+        VERIFIED and CLOSED need a verification: see verify_activity."""
         with self.write(reason) as s:
             a = self.get(s, Activity, activity_id)
             one_of(state, models.ACTIVITY_STATES, "The state")
@@ -1070,17 +1100,25 @@ class ContractMesh:
                 raise ValidationError("Say what blocks it.")
             if state in ("VERIFIED", "CLOSED") and a.verification != "VERIFIED":
                 raise ValidationError("An activity is verified by someone, apart from being done: verify it first.")
-            if state in ("IMPLEMENTED", "VERIFIED", "CLOSED"):
+            if state == "IMPLEMENTED":
+                kept = a.completed_on
+                self._not_done(a, state)
+                a.completed_on = _date(completed_on, "completed_on") or kept or today()
+                a.done_by = (done_by or "").strip() or a.owner or self.caller.actor or self.local_actor
+                a.done_account = self._account()
+            elif state in DONE_STATES:
                 a.completed_on = _date(completed_on, "completed_on") or a.completed_on or today()
-            elif state in ("NOT_STARTED", "PLANNED", "IN_PROGRESS", "BLOCKED"):
-                a.completed_on = None
-                a.verification, a.verified_by, a.verified_on = "NOT_VERIFIED", None, None
+            else:
+                self._not_done(a, state)
             a.blocked_reason = reason if state == "BLOCKED" else None
             a.state = state
             return a
 
     def verify_activity(self, activity_id: str, result: str, verified_by: str, evidence_ids: Sequence[str] = (),
-                        verified_on: Any = None) -> Activity:
+                        verified_on: Any = None, version: Optional[int] = None,
+                        comment: Optional[str] = None) -> Activity:
+        """Someone other than the one who did it checks that it is done: another name, and with a login another account
+        than the one that said it was done. `version` is the one that was read: a later one is refused."""
         with self.write() as s:
             a = self.get(s, Activity, activity_id)
             one_of(result, ("VERIFIED", "VERIFICATION_FAILED"), "The result")
@@ -1088,18 +1126,38 @@ class ContractMesh:
                 raise ValidationError("Only an implemented activity can be verified.")
             if not (verified_by or "").strip():
                 raise ValidationError("Say who verified it.")
+            if version is not None and version != (a.version or 1):
+                raise ConflictError(f"The activity was changed: it is now version {a.version or 1}. "
+                                    "Read it again first.")
+            if result == "VERIFIED" and (_name(verified_by) == _name(a.done_by or a.owner) or
+                                         (a.done_account is not None and a.done_account == self._account())):
+                raise ValidationError("Nobody verifies their own work: someone else than the one who did it must.")
             if result == "VERIFIED" and not (list(evidence_ids) or a.evidence_ids):
                 raise ValidationError("Verification needs evidence.")
             for e in evidence_ids:
                 self.get(s, Evidence, e)
-            a.verification, a.verified_by = result, verified_by
-            a.verified_on = _date(verified_on, "verified_on") or today()
-            a.evidence_ids = sorted(set(a.evidence_ids or []) | set(evidence_ids))
+            evidence = sorted(set(a.evidence_ids or []) | set(evidence_ids))
+            if evidence != sorted(a.evidence_ids or []):
+                a.evidence_ids, a.version = evidence, (a.version or 1) + 1
+            on = _date(verified_on, "verified_on") or today()
+            self._new(s, ActivityDecision(
+                activity_id=a.id, version=a.version or 1, result=result, comment=(comment or "").strip() or None,
+                decided_by=verified_by.strip(), decided_on=on, description=a.description,
+                gap_ids=list(a.gap_ids or []), requirement_ids=list(a.requirement_ids or []),
+                evidence_ids=list(a.evidence_ids or []), done_by=a.done_by))
             if result == "VERIFIED":
                 a.state = "VERIFIED"
             else:
-                a.state = "IN_PROGRESS"
+                self._not_done(a, "IN_PROGRESS")
+            a.verification, a.verified_by, a.verified_on = result, verified_by.strip(), on
             return a
+
+    def activity_decisions(self, activity_id: str) -> List[ActivityDecision]:
+        """Each time someone verified it or found that it is not done, oldest first, with what it said then."""
+        with self.read() as s:
+            self.get(s, Activity, activity_id)
+            return list(s.scalars(select(ActivityDecision).where(ActivityDecision.activity_id == activity_id)
+                                  .order_by(ActivityDecision.created_at)))
 
     def activities(self, project: str) -> List[Dict[str, Any]]:
         """The activities, each with its deadline as a date (None while the commencement is unknown)."""
@@ -1110,8 +1168,7 @@ class ContractMesh:
                 due = deadlines.effective(a.target_date, p.commencement_date, a.target_days, a.target_day_kind,
                                           p.holidays or [])
                 out.append({"activity": a, "due": due,
-                            "overdue": bool(due and due < today() and a.state not in ("IMPLEMENTED", "VERIFIED",
-                                                                                     "CLOSED")),
+                            "overdue": bool(due and due < today() and a.state not in DONE_STATES),
                             "undated": due is None and (a.target_days is not None)})
             return out
 
@@ -1288,6 +1345,10 @@ class ContractMesh:
             "open_gaps": {sev: sum(1 for g in open_gaps if g.severity == sev) for sev in models.SEVERITY},
             "gaps_past_target": [gap(g, target_date=g.target_date) for g in open_gaps
                                  if g.target_date and g.target_date < on],
+            "gaps_soon": [gap(g, target_date=g.target_date) for g in open_gaps
+                          if g.target_date and on <= g.target_date <= soon],
+            "activities_soon": [activity(a, due=a["due"]) for a in acts if a["due"] and on <= a["due"] <= soon
+                                and a["activity"].state not in DONE_STATES],
             "activities_overdue": [activity(a, due=a["due"]) for a in acts if a["overdue"]],
             "activities_blocked": [activity(a, why=a["activity"].blocked_reason) for a in acts
                                    if a["activity"].state == "BLOCKED"],

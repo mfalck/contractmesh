@@ -40,7 +40,9 @@ def fill(cm, key):
     g = cm.create_gap(key, "G-1", "Files", "IMPLEMENTATION", requirement_id=parent.id, control=CONTROL)
     cm.link_risk(RISK, gap_id=g.id)
     m = cm.create_milestone(key, "M-1", "Live", days=30)
-    cm.create_activity(key, "A-1", "Do it", gap_ids=[g.id], milestone_id=m.id)
+    a = cm.create_activity(key, "A-1", "Do it", gap_ids=[g.id], milestone_id=m.id)
+    cm.set_activity_state(a.id, "IMPLEMENTED", done_by="Ops")
+    cm.verify_activity(a.id, "VERIFICATION_FAILED", "Lead", comment="Only half")
     cm.prepare_analysis(key, "What does it cost?", risks=[RISK], gap_ids=[g.id])
     return parent, e
 

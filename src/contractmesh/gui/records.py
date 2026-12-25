@@ -531,7 +531,8 @@ class ActivityForm(Form):
     def __init__(self, parent: Optional[QWidget], cm: ContractMesh, project_id: str, activity: Any = None):
         a = self.activity = activity
         super().__init__(parent, tr("Edit {key}", key=a.key) if a else tr("New activity"), tr(
-            "Something to do about one or more gaps. Done and verified are recorded apart."))
+            "Something to do about one or more gaps. Done and verified are recorded apart. If one that was done gets "
+            "another wording or other gaps, it must be done and verified again."))
         self.cm, self.project_id = cm, project_id
         if a is None:
             self.key = self.line(tr("Number"), None, tr("e.g. A-1"))
@@ -586,11 +587,14 @@ class ActivityStateForm(Form):
                                              if k not in ("VERIFIED", "CLOSED") or activity.verification == "VERIFIED"},
                                activity.state)
         self.reason = self.line(tr("Why"), None, tr("needed when it is blocked: what blocks it"))
+        self.done_by = self.line(tr("Done by"), activity.done_by or activity.owner or dialogs.me(cm),
+                                 tr("someone else verifies it"))
         self.done_on = self.line(tr("Done on"), None, tr("today, if empty"))
 
     def save(self) -> Any:
         return self.cm.set_activity_state(self.activity.id, self.state.currentData(), words_of(self.reason),
-                                          completed_on=day_of(self.done_on, tr("Done on")))
+                                          completed_on=day_of(self.done_on, tr("Done on")),
+                                          done_by=words_of(self.done_by))
 
 
 class VerifyForm(Form):
@@ -601,10 +605,12 @@ class VerifyForm(Form):
         self.outcome = self.pick(tr("Result"), {k: VERIFICATION[k] for k in ("VERIFIED", "VERIFICATION_FAILED")})
         self.evidence = EvidenceChoice(self, cm, activity.project_id, tr("Evidence"), activity.evidence_ids or [])
         self.by = self.line(tr("Verified by"), dialogs.me(cm))
+        self.comment = self.words(tr("Comment"), None, height=50)
 
     def save(self) -> Any:
         return self.cm.verify_activity(self.activity.id, self.outcome.currentData(), words_of(self.by) or "",
-                                       self.evidence.value())
+                                       self.evidence.value(), version=self.activity.version or 1,
+                                       comment=words_of(self.comment))
 
 
 class PlanPage(Page):
@@ -703,6 +709,7 @@ class PlanPage(Page):
                         (tr("Owner"), a.owner), (tr("Start"), a.start_date),
                         (tr("Deadline"), " · ".join(str(v) for v in (x["due"], days) if v)),
                         (tr("Milestone"), f"{milestone.key} {milestone.name}" if milestone else None),
+                        (tr("Version"), a.version or 1), (tr("Done by"), a.done_by),
                         (tr("Done on"), a.completed_on), (tr("Verification"), tr(VERIFICATION[a.verification])),
                         (tr("Verified by"), " · ".join(str(v) for v in (a.verified_by, a.verified_on) if v)),
                         (tr("Blocked by"), a.blocked_reason)])]
@@ -714,6 +721,11 @@ class PlanPage(Page):
         if a.depends_on:
             out += [heading(tr("After")), *(wording(f"{after[d].key} {after[d].description}") for d in a.depends_on
                                             if d in after)]
+        for d in reversed(self.cm.activity_decisions(a.id)):
+            out += [heading(tr("{result}: version {n}", result=tr(VERIFICATION[d.result]), n=d.version)),
+                    noted(f"{d.decided_by}, {d.decided_on}"), wording(d.comment or "")]
+            if d.version != a.version:
+                out += [noted(tr("It said then:")), wording(d.description)]
         self.text.setHtml("".join(out))
 
     def add_milestone(self) -> None:

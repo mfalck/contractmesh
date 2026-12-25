@@ -97,6 +97,25 @@ def test_a_database_from_0_1_0_is_migrated_and_keeps_everything(database_url):
         assert [p.name.split("-")[1:3] for p in path.parent.glob(path.name + ".before-schema-*")] == [["schema", "2"]]
 
 
+def test_activities_from_schema_version_3_get_versions(database_url):
+    cm = _open(database_url)
+    cm.create_project("P-3", "Old")
+    a = cm.create_activity("P-3", "A-1", "Restore", owner="Ida")
+    cm.set_activity_state(a.id, "IMPLEMENTED")
+    _close(cm)
+    _sql(database_url, "DROP TABLE activity_decisions",
+         *(f"ALTER TABLE activities DROP COLUMN {c}" for c in ("version", "done_by", "done_account")),
+         "UPDATE contractmesh_meta SET value = '3' WHERE key = 'schema_version'")
+    cm = _open(database_url)
+    old = cm.activities("P-3")[0]["activity"]
+    assert (old.version, old.done_by, old.state) == (1, None, "IMPLEMENTED")
+    e = cm.register_evidence("Log", "Case 7")
+    with pytest.raises(ValidationError, match="own work"):              # not said who did it: then it is the owner's
+        cm.verify_activity(a.id, "VERIFIED", "Ida", [e.id])
+    assert cm.verify_activity(a.id, "VERIFIED", "Bo", [e.id]).state == "VERIFIED"
+    _close(cm)
+
+
 def test_migrating_twice_changes_nothing(database_url):
     cm = _open(database_url)
     _fill(cm)

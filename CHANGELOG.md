@@ -4,6 +4,13 @@
 
 ### Added
 
+- An activity says who did it, and someone else must verify it: the name that did it is refused, and with a login the
+  account that marked it done. **Applications that verify activities over the API must name someone else in `verified_by`
+  than who did it** (`done_by` with the state; the owner, when it is not given). Each verification is kept with the version
+  it was of (`GET /activities/{id}/verifications`), and `version` with a verification refuses one that has changed since it
+  was read. When what is to be done or for which gaps changes, a done activity goes back to being worked on; other
+  evidence needs a new verification. The database becomes schema version 4.
+- *Needs attention* also shows the gaps and activities that are due soon.
 - A requirement can be mapped to a control objective in AssuranceMesh, as to a control. It then shows the target, the last
   measurement, who is responsible and the conclusion made there. A compliance conclusion can rest on that conclusion.
   `sync` flags what rests on an objective when its conclusion, target or controls changed, or it was measured off the target

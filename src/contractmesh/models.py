@@ -401,6 +401,25 @@ class Activity(Audited, Base):
     depends_on: Mapped[List[str]] = mapped_column(default=list)            # other activities
     escalate: Mapped[bool] = mapped_column(Boolean, default=False)
     blocked_reason: Mapped[Optional[str]] = mapped_column(Text)
+    version: Mapped[Optional[int]] = mapped_column(Integer, default=1)    # of what it says, is for, and its evidence
+    done_by: Mapped[Optional[str]] = mapped_column(String(200))           # None: from before this was asked
+    done_account: Mapped[Optional[str]] = mapped_column(String(300))      # who said so, where there is a login
+
+
+class ActivityDecision(Audited, Base):
+    """That someone verified a version of an activity, or found it not done, with what it said. Never changed."""
+    __tablename__ = "activity_decisions"
+    activity_id: Mapped[str] = mapped_column(ForeignKey("activities.id"))
+    version: Mapped[int] = mapped_column(Integer)
+    result: Mapped[str] = mapped_column(String(20))
+    comment: Mapped[Optional[str]] = mapped_column(Text)
+    decided_by: Mapped[str] = mapped_column(String(200))
+    decided_on: Mapped[dt.date] = mapped_column(Date)
+    description: Mapped[str] = mapped_column(Text)
+    gap_ids: Mapped[List[str]] = mapped_column(default=list)
+    requirement_ids: Mapped[List[str]] = mapped_column(default=list)
+    evidence_ids: Mapped[List[str]] = mapped_column(default=list)
+    done_by: Mapped[Optional[str]] = mapped_column(String(200))
 
 
 # -- controls, in AssuranceMesh ------------------------------------------------------------------------------

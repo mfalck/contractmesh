@@ -387,6 +387,11 @@ def create_app(cm: ContractMesh, *, open_without_token: bool = False, allowed_ho
         b = dict(body)
         return as_dict(cm.verify_activity(activity_id, _pop(b, "result"), _pop(b, "verified_by"), **b))
 
+    @v1.get("/activities/{activity_id}/verifications")
+    @needs("viewer")
+    def activity_decisions(activity_id: str) -> Any:
+        return as_dict(cm.activity_decisions(activity_id))
+
     # -- risk analysis --------------------------------------------------------------------------------------
 
     @v1.get("/projects/{project}/analysis-requests")
