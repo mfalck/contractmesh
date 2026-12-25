@@ -3,7 +3,7 @@
 import copy
 
 import pytest
-from conftest import CONTROL, RISK
+from conftest import CONTROL, OBJECTIVE, RISK, objective_status
 from coremesh.errors import ConflictError
 from fastapi.testclient import TestClient
 
@@ -160,3 +160,66 @@ def test_with_the_real_assurancemesh(cm, requirement, tmp_path):
     am.assess("CTL-1", "IMPLEMENTATION", "INEFFECTIVE", "Switched off.", "Lead", implementation_id=place.id)
     second = cm.sync_controls(adapter)
     assert {c["id"] for c in second["changed"]} == {control.id, place.id} and second["assessments"] == [done.id]
+
+
+# -- control objectives -------------------------------------------------------------------------------------
+
+@pytest.fixture
+def met(cm, requirement, mesh):
+    mesh.objectives[OBJECTIVE["id"]] = objective_status()
+    cm.map_control(requirement.id, OBJECTIVE, coverage="FULL", rationale="It is what the contract asks for.")
+    return cm.assess_compliance(requirement.id, "COMPLIANT", "Measured.", "Lead", control_assessments=[
+        {"app": "assurancemesh", "type": "objective_assessment", "id": "oa-1", "label": "Met", "status": "MET"}])
+
+
+def test_a_mapping_to_an_objective_concludes_nothing(cm, requirement, mesh):
+    mesh.objectives[OBJECTIVE["id"]] = objective_status()
+    cm.map_control(requirement.id, OBJECTIVE)
+    out = cm.sync_controls(mesh)
+    row = cm.requirements("OUT-1")[0]
+    assert out["referred_to"] == 1 and row["compliance"] == "NOT_ASSESSED"
+    assert cm.dashboard("OUT-1")["controls_to_review"] == []
+
+
+@pytest.mark.parametrize("changed, said", [
+    ({"conclusion": "NOT_MET", "assessment_id": "oa-2"}, "the conclusion on the objective is now NOT_MET (was MET)"),
+    ({"version": 2}, "the objective's target is now version 2"), ({"state": "RETIRED"}, "the objective is now RETIRED"),
+    ({"missed_since": 1}, "a measurement after the conclusion is off the target"),
+    ({"overdue_review": True}, "the review of the objective is overdue"),
+    ({"controls": []}, "the controls that serve the objective changed")])
+def test_an_objective_that_changed_flags_the_conclusion_but_does_not_change_it(cm, met, mesh, changed, said):
+    assert cm.sync_controls(mesh)["changed"] == [] and cm.sync_controls(mesh)["changed"] == []
+    mesh.objectives[OBJECTIVE["id"]] = objective_status(**changed)
+    out = cm.sync_controls(mesh)
+    assert said in out["changed"][0]["what"] and out["assessments"] == [met.id] and out["mappings"]
+    row = cm.requirements("OUT-1")[0]
+    assert row["compliance"] == "COMPLIANT" and row["needs_review"].startswith("The objective changed: ")
+    assert cm.sync_controls(mesh)["changed"] == []
+
+
+def test_a_control_behind_the_objective_that_stopped_working_is_seen(cm, met, mesh):
+    cm.sync_controls(mesh)
+    mesh.objectives[OBJECTIVE["id"]]["controls"][0]["dimensions"]["OPERATING_EFFECTIVENESS"] = "INEFFECTIVE"
+    assert cm.sync_controls(mesh)["changed"][0]["what"] == (
+        "of the control CTL-1, operating effectiveness is now INEFFECTIVE (was EFFECTIVE)")
+    assert cm.dashboard("OUT-1")["controls_to_review"][0]["why"] == [
+        "of the control CTL-1, operating effectiveness is INEFFECTIVE"]
+
+
+def test_a_conclusion_that_names_an_objectives_assessment_is_flagged_without_a_mapping(cm, met, mesh):
+    cm.end_mapping(cm.requirement(met.requirement_id)["mappings"][0].id, "Not needed")
+    assert cm.sync_controls(mesh)["referred_to"] == 1
+    mesh.objectives[OBJECTIVE["id"]] = objective_status(conclusion="NOT_MET", assessment_id="oa-2")
+    assert cm.sync_controls(mesh)["assessments"] == [met.id]
+
+
+@pytest.mark.parametrize("answer, there", [(404, 1), (200, 2)])
+def test_an_assurancemesh_without_objectives_still_answers(answer, there):
+    import httpx
+
+    def respond(request):
+        if request.url.path.endswith("/objectives/status"):
+            return httpx.Response(answer, json=[objective_status()] if answer == 200 else {"detail": "Not Found"})
+        return httpx.Response(200, json=[status()])
+    client = httpx.Client(transport=httpx.MockTransport(respond), base_url="http://127.0.0.1")
+    assert len(adapters.AssuranceMeshHttp("http://127.0.0.1", None, client=client).statuses()) == there

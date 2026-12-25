@@ -11,6 +11,7 @@ the specification, control assurance, is in [AssuranceMesh](https://github.com/m
 | 2, 3 | Requirement with its source; hierarchy | `test_2_and_3_a_requirement_keeps_its_source_and_can_have_children` |
 | 4 | Interpretation and applicability | `test_4_interpretation_and_applicability_are_apart_from_the_text` |
 | 5 | Mapping to a control | `test_5_to_8_mapping_and_compliance_are_separate_and_need_grounds` |
+| | Mapping to a control objective, with its target and conclusion shown | `test_a_requirement_is_mapped_to_an_objective_and_shows_its_target`, `test_an_objective_that_changed_flags_the_conclusion_but_does_not_change_it` |
 | 6 | A specific implementation | AssuranceMesh `test_each_implementation_has_its_own_status`; `test_a_mapping_to_one_implementation_follows_that_one` |
 | 7 | Design, implementation and operation apart | AssuranceMesh `test_the_three_dimensions_are_concluded_apart_and_in_order` |
 | 8 | Evidence on assessments | as 5, and as 7 |

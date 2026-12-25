@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 )
 
 from .. import import_requirements as imp
+from ..assurance import OBJECTIVE, attention
 from ..service import ContractMesh
 from . import dialogs, records, risks
 from .base import Page, browser, heading, noted, wording
@@ -218,7 +219,17 @@ class RequirementsPage(Page):
                     wording(other["version"].text), noted(" · ".join(str(x) for x in (
                         tr(COMPLIANCE[other["compliance"]]), other["deadline"]) if x))]
         maps = [m for m in d["mappings"] if not m.ended]
-        for title, names in ((tr("Controls"), [dialogs.mapping_text(m) for m in maps]),
+        snapshots = {x.target_id: x for x in self.cm.control_snapshots()} if maps else {}
+        for m in maps:
+            snap = snapshots.get(m.control["id"])
+            if snap is not None and snap.status and snap.status.get("type") == OBJECTIVE:
+                out += [heading(tr("Control objective {name}", name=dialogs.control_name(m.control))),
+                        wording(snap.status["statement"]), listing(dialogs.objective_lines(snap.status)),
+                        *(noted(tr_message(w), "#b45309") for w in attention(snap.status)
+                          if not w.startswith("the conclusion on the objective:")),
+                        noted(tr("As read from AssuranceMesh {when}", when=f"{snap.fetched_at:%Y-%m-%d}")
+                              if snap.found else tr_message("it is no longer in AssuranceMesh"))]
+        for title, names in ((tr("Controls and objectives"), [dialogs.mapping_text(m) for m in maps]),
                              (tr("Gaps"), [f"{g.key} {g.description}" for g in d["gaps"] if g.state != "CLOSED"]),
                              (tr("Risks"), [x.risk.get("label") or x.risk["id"] for x in d["risks"]])):
             if names:
@@ -318,7 +329,7 @@ ATTENTION: Tuple[Tuple[str, str, str, bool], ...] = (
     ("evidence_corrected", "Evidence corrected after its review", "", False),
     ("evidence_insufficient", "Evidence not sufficient", "", False),
     ("evidence_not_reviewed", "Evidence not reviewed", "", False),
-    ("controls_to_review", "Control to look at", "", False),
+    ("controls_to_review", "Control or objective to look at", "", False),
     ("risks_to_reassess", "Risk to reassess in RiskMesh", "", False),
     ("activities_not_verified", "Activity done, not verified", "", False),
     ("undated_deadlines", "Deadline without a commencement date", "", False),
@@ -326,7 +337,7 @@ ATTENTION: Tuple[Tuple[str, str, str, bool], ...] = (
     ("not_assessed", "Not assessed", "", False),
     ("without_owner", "Without an owner", "", False),
     ("without_evidence", "Without evidence", "", False),
-    ("without_control", "Without a control", "", False),
+    ("without_control", "Without a control or objective", "", False),
 )
 
 

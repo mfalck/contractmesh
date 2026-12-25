@@ -11,6 +11,7 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 QtWidgets = pytest.importorskip("PySide6.QtWidgets", exc_type=ImportError)
 
+from conftest import OBJECTIVE, objective_status  # noqa: E402
 from PySide6.QtCore import Qt  # noqa: E402
 from test_import_requirements import BACKUP, book  # noqa: E402
 
@@ -498,6 +499,54 @@ def test_a_conclusion_rests_on_the_mapped_controls_and_confirms_the_mappings(win
     assert cm.requirements("OUT-1")[0]["needs_review"] is None and form().marked == [] and said == []
     controls["uuid-1"]["dimensions"]["OPERATING_EFFECTIVENESS"]["assessment_id"] = "a-3"
     assert offered(form())[-1] == "Used before: CTL-02 Restore test: Works over time: Effective"
+
+
+def test_a_requirement_is_mapped_to_an_objective_and_shows_its_target(window, cm, project, requirement, said):
+    page = window.pages[0]
+    page.assurance = assurancemesh(("CTL-01", "Backup"))
+    page.assurance().objectives["obj-1"] = objective_status()
+    window.refresh()
+    page.choose(requirement.id)
+    form = dialogs.MappingForm(page, cm, requirement, page.assurance)
+    assert [form.control.box.itemText(i) for i in range(form.control.box.count())] == [
+        "CTL-01 Backup", "Objective: OBJ-BACKUP Restored"]
+    gap = records.GapForm(page, cm, project.id, assurance=page.assurance)
+    assert gap.control.box.count() == 2                                      # none, and the control
+    form.control.box.setCurrentIndex(1)
+    assert fill(form).control == OBJECTIVE
+    cm.sync_controls(page.assurance())
+    window.refresh()
+    page.choose(requirement.id)
+    text = page.text.toPlainText()
+    for said_there in ("Data can be restored.", "At least 98 %", "99.5 % (2026-02-28), reaches the target", "Met",
+                       "Ops lead", "CTL-1 Backup", "As read from AssuranceMesh"):
+        assert said_there in text
+    form = dialogs.AssessmentForm(page, cm, requirement, None, cm.requirement(requirement.id)["mappings"],
+                                  page.assurance)
+    assert [form.basis.item(i).text() for i in range(form.basis.count())] == ["OBJ-BACKUP Restored: Met (2026-03-01)"]
+    form.basis.item(0).setCheckState(Qt.CheckState.Checked)
+    a = fill(form, conclusion="COMPLIANT", why="Measured and concluded.")
+    assert a.control_assessments[0]["type"] == "objective_assessment" and a.control_assessments[0]["status"] == "MET"
+
+
+def test_what_changed_about_an_objective_is_said_in_danish():
+    i18n.set_language("da")
+    old = next(iter(statuses.targets(objective_status()).values()))
+    controls = [{"id": "c-1", "key": "CTL-1", "state": "ACTIVE", "dimensions": dict.fromkeys(statuses.DIMENSIONS,
+                                                                                           "INEFFECTIVE")}]
+    new = next(iter(statuses.targets(objective_status(
+        state="RETIRED", version=2, conclusion="NOT_MET", missed_since=1, overdue_review=True,
+        on_current_version=False, controls=controls)).values()))
+    none = next(iter(statuses.targets(objective_status(controls=[], conclusion="PARTIALLY_MET")).values()))
+    reasons = [*statuses.changes(old, new), *statuses.attention(new), *statuses.changes(old, none),
+               *statuses.attention(none)]
+    assert len(reasons) == 20
+    for r in reasons:
+        danish = i18n.tr_message(r)
+        assert danish != r
+        assert not any(w in danish for w in ("EFFECTIVE", "MET", "RETIRED", " was ", "objective", " is "))
+    assert i18n.tr_message(f"The objective changed: {reasons[2]}") == (
+        "Kontrolmålet er ændret: konklusionen på kontrolmålet er nu ikke opfyldt (før opfyldt)")
 
 
 def test_why_something_must_be_looked_at_is_said_in_danish():

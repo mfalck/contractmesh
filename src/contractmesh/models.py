@@ -255,13 +255,13 @@ class Applicability(Audited, Base):
 
 
 class Mapping(Audited, Base):
-    """How far a control (in AssuranceMesh) covers a requirement, as assessed by someone. Never changed: a
-    reassessment is a new row, and `replaces` points to the one it replaces. It never makes a requirement
-    compliant on its own."""
+    """How far a control or a control objective (in AssuranceMesh) covers a requirement, as assessed by someone.
+    Never changed: a reassessment is a new row, and `replaces` points to the one it replaces. It never makes a
+    requirement compliant on its own."""
     __tablename__ = "mappings"
     requirement_id: Mapped[str] = mapped_column(ForeignKey("requirements.id"))
     version_id: Mapped[str] = mapped_column(ForeignKey("requirement_versions.id"))
-    control: Mapped[Dict[str, Any]] = mapped_column()                     # Ref to a control or an implementation
+    control: Mapped[Dict[str, Any]] = mapped_column()                     # Ref: control, implementation or objective
     kind: Mapped[str] = mapped_column(String(20), default="IMPLEMENTS")
     coverage: Mapped[str] = mapped_column(String(20), default="NOT_ASSESSED")
     rationale: Mapped[Optional[str]] = mapped_column(Text)

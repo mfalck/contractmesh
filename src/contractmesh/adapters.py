@@ -175,6 +175,7 @@ class AssuranceMeshMock:
     def __init__(self, available: bool = True):
         self.available = available
         self.controls: Dict[str, Dict[str, Any]] = {}
+        self.objectives: Dict[str, Dict[str, Any]] = {}
 
     def control(self, control_id: str) -> Optional[Dict[str, Any]]:
         if not self.available:
@@ -184,7 +185,7 @@ class AssuranceMeshMock:
     def statuses(self) -> List[Dict[str, Any]]:
         if not self.available:
             raise Unavailable("AssuranceMesh (mock) is switched off.")
-        return list(self.controls.values())
+        return [*self.controls.values(), *self.objectives.values()]
 
 
 class AssuranceMeshHttp:
@@ -198,10 +199,19 @@ class AssuranceMeshHttp:
         return _get(self.client, f"/api/v1/controls/{control_id}/status", correlation_id=self.correlation_id)
 
     def statuses(self) -> List[Dict[str, Any]]:
-        """Every control's status (pull; AssuranceMesh does not call ContractMesh). All of them, not those
-        changed since: a review becomes overdue without anything being changed."""
-        found = _get(self.client, "/api/v1/controls/status", correlation_id=self.correlation_id)
-        if not isinstance(found, list) or not all(
-                isinstance(x, dict) and isinstance(x.get("control"), dict) and x["control"].get("id") for x in found):
+        """Every control's status, and every control objective's (pull; AssuranceMesh does not call ContractMesh). All
+        of them, not those changed since: a review becomes overdue without anything being changed. An AssuranceMesh
+        from before it had objectives answers 404 for those, and has none."""
+        controls = self._list("/api/v1/controls/status", "control")
+        if controls is None:
             raise Unavailable(f"{self.client.base_url} did not answer with a list of controls.")
+        return controls + (self._list("/api/v1/objectives/status", "objective") or [])
+
+    def _list(self, path: str, kind: str) -> Optional[List[Dict[str, Any]]]:
+        found = _get(self.client, path, correlation_id=self.correlation_id)
+        if found is None:
+            return None
+        if not isinstance(found, list) or not all(
+                isinstance(x, dict) and isinstance(x.get(kind), dict) and x[kind].get("id") for x in found):
+            raise Unavailable(f"{self.client.base_url} did not answer with a list of {kind}s.")
         return found

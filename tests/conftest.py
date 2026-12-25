@@ -15,6 +15,23 @@ from sqlalchemy import create_engine
 from contractmesh import db, migrations, models
 from contractmesh.service import ContractMesh
 
+OBJECTIVE = {"app": "assurancemesh", "type": "control_objective", "id": "obj-1", "label": "OBJ-BACKUP Restored"}
+
+
+def objective_status(**changed):
+    """A control objective as AssuranceMesh's /objectives/status answers it."""
+    return {"objective": dict(OBJECTIVE), "key": "OBJ-BACKUP", "state": "ACTIVE", "owner": "Ops lead", "version": 1,
+            "statement": "Data can be restored.", "measure": "Restore tests without errors", "comparison": "AT_LEAST",
+            "target": 98.0, "unit": "%", "conclusion": "MET", "assessment_id": "oa-1", "assessed_on": "2026-03-01",
+            "on_current_version": True, "overdue_review": False, "missed_since": 0,
+            "last_measurement": {"value": 99.5, "period_end": "2026-02-28", "measured_on": "2026-03-01",
+                                 "reaches_target": True, "id": "m-1"},
+            "controls": [{"id": "c-1", "key": "CTL-1", "label": "CTL-1 Backup", "state": "ACTIVE", "open_findings": 0,
+                          "dimensions": {"DESIGN": "EFFECTIVE", "IMPLEMENTATION": "EFFECTIVE",
+                                         "OPERATING_EFFECTIVENESS": "EFFECTIVE"}}],
+            "changed_at": "2020-01-01T00:00:00+00:00", **changed}
+
+
 CONTROL = {"app": "assurancemesh", "type": "control", "id": "ctl-backup-01", "label": "Backup of customer data"}
 ASSESSMENT = {"app": "assurancemesh", "type": "control_assessment", "id": "asm-7", "label": "Backup test 2026",
               "status": "EFFECTIVE"}

@@ -44,6 +44,7 @@ Only `adapters.py` speaks to other programs, and nothing reads their databases.
 | Suppliers, customers, services, agreements | owns | refers to | copies |
 | Applicability, mappings, compliance conclusions | owns | | |
 | Gaps, activities, milestones | owns | | |
+| Control objectives, their targets, measurements and conclusions | refers to; keeps the last status read | owns | |
 | Controls, implementations, tests, assessments, findings | refers to; keeps the last status read | owns | copies |
 | Assurance reports | refers to | owns | copies |
 | Evidence for a compliance conclusion | owns the reference | | |
@@ -57,7 +58,7 @@ Project ─┬─ Contract ─── ContractDocument ─── ContractDocument
          ├─ Requirement ─┬─ RequirementVersion ──► ContractDocumentVersion (its source)
          │   (hierarchy, ├─ RequirementNote          interpretation, or question and answer
          │    links)     ├─ Applicability            decision, with justification
-         │               ├─ Mapping ···············► control or implementation (AssuranceMesh)
+         │               ├─ Mapping ···············► control, implementation or objective (AssuranceMesh)
          │               └─ ComplianceAssessment ··► Evidence, control assessments (AssuranceMesh)
          ├─ Gap ─┬─ RiskLink ······················► risk (RiskMesh)
          │       └─ Activity ─► Milestone
@@ -96,6 +97,11 @@ implementation that something here refers to with what was last read, and flags 
 one of these changed: a conclusion, the control's state or description, an implementation, the number of open findings,
 a test that failed after the assessment, or a review that became overdue. A new assessment with the same conclusion
 flags nothing.
+
+Control objectives are read the same way, from `GET /api/v1/objectives/status`. What rests on one is flagged when its
+conclusion, target, state or controls changed, when it was measured off the target after the conclusion, when its review
+became overdue, or when the conclusion on one of its controls changed. An AssuranceMesh from before it had objectives
+answers 404, and then only the controls are read.
 
 - **First reading.** There is nothing to compare with, so what was recorded before the control's last change is
   flagged.
