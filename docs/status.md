@@ -36,17 +36,15 @@ the specification, control assurance, is in [AssuranceMesh](https://github.com/m
 | CA-016, EV-010 history of an implementation and of evidence reviews | In the audit log only |
 | CA-054 finding linked to remediation | Through a gap here that refers to the finding |
 | Assessment assumptions as a field | Written in the rationale or limitations |
-| SEC-006 TLS | By a proxy in front; see [security.md](security.md) |
+| SEC-006 TLS | By a proxy in front, set up as in [security.md](security.md#tls-a-proxy-in-front-of-serve); not tried with a real certificate |
 | SEC-014 deletion | The audit log and backups keep what was recorded |
 | PostgreSQL | Every test that uses a database also runs on PostgreSQL 16 in CI; `test_migrations.py` upgrades a 0.1.0 database there and on SQLite. Backup and restore are SQLite's: PostgreSQL has its own tools |
 | Correcting a registered evidence reference | Not possible yet; register a new one |
 
 ## Next, in order
 
-1. TLS in `serve`, or a documented proxy.
-2. History of evidence reviews and of implementations as records, and correcting an evidence reference.
-3. Log successful sign-ins and the caller's address.
-4. Contract documents, risk links and analysis requests in the desktop program.
+1. History of evidence reviews and of implementations as records, and correcting an evidence reference.
+2. Contract documents, risk links and analysis requests in the desktop program.
 
 ## How it is tested
 
