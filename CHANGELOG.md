@@ -4,6 +4,15 @@
 
 ### Added
 
+- Sign-ins are in the audit log as `SIGN_IN`, with the caller's address: each sign-in with the identity provider,
+  and the first use of an API token or session from an address in a day (or since `serve` started).
+- `docs/security.md` says how to put a proxy with TLS in front of `serve`, and why that rather than TLS in `serve`.
+
+### Changed
+
+- Single sign-on is CoreMesh 0.2's `coremesh.sso` instead of ContractMesh's own copy; settings, routes and session
+  tokens are as before. CoreMesh is now `coremesh[sql,http,oidc,sso]` 0.2.0.
+
 - The desktop program records contracts, gaps, milestones and activities, maps a requirement to a control and ends
   the mapping, and keeps a project's holidays. A control is chosen by its number and title from AssuranceMesh's list,
   and that is kept as its name; when AssuranceMesh is not set up or does not answer, the form says what to do. Gaps are moved on and closed with evidence, and activities are verified

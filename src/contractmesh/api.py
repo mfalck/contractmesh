@@ -11,6 +11,7 @@ they act for in X-On-Behalf-Of; the audit log keeps both.
 import datetime as dt
 from typing import Any, Callable, Dict, Optional
 
+from coremesh import sso as single_sign_on
 from coremesh.caller import Caller
 from coremesh.errors import AuthenticationError, ConflictError, NotFoundError, PermissionDenied, ValidationError
 from coremesh.export import csv_text
@@ -18,9 +19,8 @@ from coremesh.http.body_limit import BodyLimitMiddleware
 from coremesh.http.correlation import CorrelationIdMiddleware, current
 from coremesh.http.headers import SecurityHeadersMiddleware
 from coremesh.http.host_check import HostCheckMiddleware
-from coremesh.oidc import STATE_TTL, OidcClient, PendingLogin
 from fastapi import APIRouter, Body, Depends, FastAPI, Header, Query, Request
-from fastapi.responses import JSONResponse, RedirectResponse, Response
+from fastapi.responses import JSONResponse, Response
 from sqlalchemy import inspect as sa_inspect
 
 from . import models
@@ -62,6 +62,7 @@ def create_app(cm: ContractMesh, *, open_without_token: bool = False, allowed_ho
     app.add_middleware(BodyLimitMiddleware, larger={})
     app.add_middleware(SecurityHeadersMiddleware, docs=docs)
     app.add_middleware(CorrelationIdMiddleware)
+    sign_ins = single_sign_on.SignIns()
 
     for error, code in ((ValidationError, 422), (NotFoundError, 404), (ConflictError, 409),
                         (AuthenticationError, 401), (PermissionDenied, 403), (Unavailable, 503)):
@@ -90,6 +91,8 @@ def create_app(cm: ContractMesh, *, open_without_token: bool = False, allowed_ho
                                                          "path": request.url.path, "address": _address(request)})
             raise
         caller.actor, caller.actor_id, caller.role = who.actor, who.actor_id, who.role
+        single_sign_on.record_sign_in(cm, sign_ins, who, request,
+                                      "session" if token.startswith(SESSION_TOKEN) else "API token")
         try:
             cm.need(role)
         except PermissionDenied:
@@ -99,7 +102,7 @@ def create_app(cm: ContractMesh, *, open_without_token: bool = False, allowed_ho
 
     v1 = APIRouter(prefix="/api/v1", dependencies=[Depends(authorize)])
     if sso is not None:
-        app.include_router(_sso_routes(cm, sso, oidc_client or OidcClient(sso.oidc)))
+        app.include_router(single_sign_on.router(cm, sso, ROLES, oidc_client, sign_ins))
 
     @app.get("/health")
     def health() -> Dict[str, Any]:
@@ -475,41 +478,7 @@ def _party_routes(v1: APIRouter, cm: ContractMesh, path: str, cls: Any) -> None:
     v1.add_api_route(f"/{path}/{{entity_id}}", delete, methods=["DELETE"], status_code=204, name=f"delete_{path}")
 
 
-PUBLIC = ("/api/v1/auth/oidc/login", "/api/v1/auth/oidc/callback")   # before anyone has signed in
-
-
-def _sso_routes(cm: ContractMesh, sso: SsoSettings, client: Any) -> APIRouter:
-    """Sign-in with the identity provider. The answer to the callback is the session token, shown once."""
-    router = APIRouter(prefix="/api/v1/auth/oidc")
-    cookie_path = "/api/v1/auth/oidc"
-
-    @router.get("/login")
-    def login() -> Any:
-        url, cookie = client.begin()
-        response = RedirectResponse(url, status_code=302)
-        response.set_cookie(client.cookie, cookie, max_age=STATE_TTL, path=cookie_path, httponly=True,
-                            secure=client.secure, samesite="lax")
-        return response
-
-    @router.get("/callback")
-    def callback(request: Request, code: str = "", state: str = "", error: str = "") -> Any:
-        cm.begin_request(Caller(actor="anonymous", correlation_id=current()))
-        if error or not code:
-            raise AuthenticationError("The identity provider did not sign you in.")
-        pending = PendingLogin.from_cookie(request.cookies.get(client.cookie), state)
-        identity = client.to_identity(client.complete(code, pending))
-        role = sso.role_for(identity.claims, ROLES)
-        if role is None:
-            cm.record_event("REFUSED", "request", None, {
-                "why": "single sign-on gave no role", "user": identity.username,
-                "external_id": identity.external_id, "address": _address(request)})
-            raise PermissionDenied(f"{identity.username} has no role in ContractMesh; ask an administrator.")
-        session = cm.start_session(identity.external_id, identity.username, role, sso.session_hours)
-        response = JSONResponse(session, headers={"Cache-Control": "no-store"})
-        response.delete_cookie(client.cookie, path=cookie_path, secure=client.secure, httponly=True)
-        return response
-
-    return router
+PUBLIC = single_sign_on.PUBLIC   # before anyone has signed in
 
 
 def _answer(code: int) -> Callable[..., Any]:
@@ -532,8 +501,7 @@ def _riskmesh(adapter: Any) -> Any:
     return adapter
 
 
-def _address(request: Request) -> str:
-    return request.client.host if request.client else "-"
+_address = single_sign_on.address
 
 
 def _safe(name: str) -> str:
