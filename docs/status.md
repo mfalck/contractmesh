@@ -36,18 +36,16 @@ the specification, control assurance, is in [AssuranceMesh](https://github.com/m
 | CA-016, EV-010 history of an implementation and of evidence reviews | In the audit log only |
 | CA-054 finding linked to remediation | Through a gap here that refers to the finding |
 | Assessment assumptions as a field | Written in the rationale or limitations |
-| SEC-006 TLS | By a proxy in front; see [security.md](security.md) |
+| SEC-006 TLS | By a proxy in front, set up as in [security.md](security.md#tls-a-proxy-in-front-of-serve); not tried with a real certificate |
 | SEC-014 deletion | The audit log and backups keep what was recorded |
 | PostgreSQL | Supported by the code, not run in any test |
 | Correcting a registered evidence reference | Not possible yet; register a new one |
 
 ## Next, in order
 
-1. TLS in `serve`, or a documented proxy.
-2. Run the tests against PostgreSQL, and a way to migrate a changed column.
-3. History of evidence reviews and of implementations as records, and correcting an evidence reference.
-4. Log successful sign-ins and the caller's address.
-5. Contract documents, risk links and analysis requests in the desktop program.
+1. Run the tests against PostgreSQL, and a way to migrate a changed column.
+2. History of evidence reviews and of implementations as records, and correcting an evidence reference.
+3. Contract documents, risk links and analysis requests in the desktop program.
 
 ## How it is tested
 
