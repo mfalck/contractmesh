@@ -175,7 +175,7 @@ class ContractDocumentVersion(Audited, Base):
     document_id: Mapped[str] = mapped_column(ForeignKey("contract_documents.id"))
     label: Mapped[str] = mapped_column(String(40))                         # e.g. "1.2"
     issued: Mapped[Optional[dt.date]] = mapped_column(Date)
-    location: Mapped[Optional[str]] = mapped_column(String(500))          # where the approved copy is
+    location: Mapped[Optional[str]] = mapped_column(Text)                  # where the approved copy is
     sha256: Mapped[Optional[str]] = mapped_column(String(64))             # of that copy, if known
     notes: Mapped[Optional[str]] = mapped_column(Text)
 
@@ -299,7 +299,7 @@ class Evidence(Audited, Base):
     title: Mapped[str] = mapped_column(String(300))
     kind: Mapped[str] = mapped_column(String(30), default="OTHER")
     source: Mapped[Optional[str]] = mapped_column(String(200))           # who issued it
-    reference: Mapped[str] = mapped_column(String(500))                  # where it is
+    reference: Mapped[str] = mapped_column(Text)                           # where it is
     period_start: Mapped[Optional[dt.date]] = mapped_column(Date)
     period_end: Mapped[Optional[dt.date]] = mapped_column(Date)
     scope: Mapped[Optional[str]] = mapped_column(Text)

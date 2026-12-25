@@ -1,8 +1,18 @@
+"""
+Shared fixtures. `cm` runs every test that uses it on SQLite, and on PostgreSQL as well when this is set:
+
+  CONTRACTMESH_TEST_POSTGRES   e.g. postgresql+psycopg://contractmesh:pw@localhost:5432/contractmesh_test
+
+That database is emptied before each test: never point it at one with data you want.
+"""
+
 import datetime as dt
+import os
 
 import pytest
+from sqlalchemy import create_engine
 
-from contractmesh import db
+from contractmesh import db, migrations, models
 from contractmesh.service import ContractMesh
 
 CONTROL = {"app": "assurancemesh", "type": "control", "id": "ctl-backup-01", "label": "Backup of customer data"}
@@ -21,9 +31,37 @@ def api_routes(app):
             yield getattr(route, "path", ""), getattr(route, "endpoint", None)
 
 
+def empty_postgres() -> str:
+    """The test database's URL, with no ContractMesh tables in it; skips the test when none is given."""
+    url = os.environ.get("CONTRACTMESH_TEST_POSTGRES")
+    if not url:
+        pytest.skip("set CONTRACTMESH_TEST_POSTGRES to test PostgreSQL")
+    engine = create_engine(url)
+    try:
+        migrations.META.drop(engine, checkfirst=True)
+        models.Base.metadata.drop_all(engine)
+    finally:
+        engine.dispose()
+    return url
+
+
 @pytest.fixture
-def cm(tmp_path):
-    return ContractMesh(db.open_database(f"sqlite:///{tmp_path / 'cm.db'}"), actor="tester")
+def postgres_url():
+    return empty_postgres()
+
+
+@pytest.fixture(params=["sqlite", "postgres"])
+def database_url(request, tmp_path):
+    if request.param == "postgres":
+        return empty_postgres()
+    return f"sqlite:///{tmp_path / 'cm.db'}"
+
+
+@pytest.fixture
+def cm(database_url):
+    service = ContractMesh(db.open_database(database_url), actor="tester")
+    yield service
+    service.sessions.kw["bind"].dispose()
 
 
 @pytest.fixture

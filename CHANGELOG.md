@@ -24,8 +24,22 @@
   AssuranceMesh use: a person is `issuer|subject` in the audit log, gets the role their claims map to, and a
   session token (`cms_`) of 8 hours. Someone the map gives no role is refused, and the refusal is logged.
 
+- The database has a schema version, and a new version migrates an older database when it opens it: in one
+  transaction, after a copy of a SQLite file is kept beside it. A database from a newer ContractMesh is refused, and one
+  lacking a column that no migration adds is refused with the column's name (`migrations.py`).
+- The tests that use a database run on PostgreSQL too when `CONTRACTMESH_TEST_POSTGRES` is set, and CI runs them
+  against PostgreSQL 16.
+
+### Changed
+
+- Where evidence and a contract document version are kept (`reference`, `location`) can be longer than 500
+  characters, as a SharePoint link often is. Schema version 2 widens the columns on PostgreSQL.
+
 ### Fixed
 
+- A text longer than its column, such as a project name over 200 characters, is refused naming the field. Before,
+  SQLite kept it and PostgreSQL refused it with the driver's message.
+- On PostgreSQL times were kept in the server's time zone and read back as UTC; every connection now uses UTC.
 - The test that every API route names its role checked no route with FastAPI 0.165, which keeps included
   routers nested; it now finds them, and fails if it finds fewer than 40.
 

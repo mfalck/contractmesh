@@ -80,8 +80,12 @@ A dotted line is a reference to another program: `{app, type, id, label}`.
   The database does not.
 - `audit_log` is written in the same transaction as the change, and each entry holds the hash of the one before.
 - `control_snapshots` is a copy, so it is not audited. The flags it leads to are.
-- A new version adds missing tables when it opens a database. There is no other migration yet: a changed column will
-  need one.
+- A new version adds missing tables when it opens a database, and runs the numbered steps in `migrations.py` that the
+  database's schema version (in `contractmesh_meta`) has not had: a new column with a value for the rows there, a
+  changed column. A database lacking a column that no step adds is refused, naming it. Own steps rather than Alembic:
+  a few lines each, for one developer and a change now and then; see the module.
+- A text longer than its column is refused before it is written, naming the field, on SQLite as on PostgreSQL.
+- On PostgreSQL every connection uses UTC, so a time is kept as UTC whatever the server's own zone.
 
 ## Reading from AssuranceMesh
 

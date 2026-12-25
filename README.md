@@ -45,6 +45,10 @@ py -m contractmesh.cli export OUT-1 --out status.csv
 The database is `contractmesh.db` in the current folder, readable only by you; set `CONTRACTMESH_DB` for
 another file, or a PostgreSQL address (`postgresql+psycopg://...`, with the `postgres` extra).
 
+A new version brings a database from an earlier one up to date when it opens it, in one transaction. A SQLite file is
+copied first, beside it (`contractmesh.db.before-schema-2-...`); back up PostgreSQL with `pg_dump` before you upgrade.
+A database from a newer ContractMesh is refused, not changed.
+
 ### The desktop program
 
 ```powershell
@@ -177,6 +181,16 @@ py -m contractmesh.cli restore D:\backup\contractmesh-2026-12-22.db --replace
 A backup can be made while the program runs. It is checked, and never replaces a file. A restore checks it again, keeps
 the database that was there beside the new one, and revokes every API token: one revoked since the backup would otherwise
 be valid again. Backups are not encrypted. For PostgreSQL, use `pg_dump` and `pg_restore`.
+
+## Tests
+
+```powershell
+$env:PYTHONPATH = "src"; py -m pytest -q
+```
+
+Every test that uses a database runs on SQLite, and on PostgreSQL too when `CONTRACTMESH_TEST_POSTGRES` is an address
+such as `postgresql+psycopg://contractmesh:pw@localhost:5432/contractmesh_test` (needs the `postgres` extra). That
+database is emptied before each test. CI runs them against PostgreSQL 16.
 
 ## Security
 

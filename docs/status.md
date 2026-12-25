@@ -1,6 +1,6 @@
 # What is implemented
 
-As of 23 December 2026, against the ContractMesh MVSP 0.1 specification. "Done" means that a test shows it. Section 5 of
+As of 25 December 2026, against the ContractMesh MVSP 0.1 specification. "Done" means that a test shows it. Section 5 of
 the specification, control assurance, is in [AssuranceMesh](https://github.com/mfalck/assurancemesh).
 
 ## The acceptance criteria
@@ -38,16 +38,15 @@ the specification, control assurance, is in [AssuranceMesh](https://github.com/m
 | Assessment assumptions as a field | Written in the rationale or limitations |
 | SEC-006 TLS | By a proxy in front; see [security.md](security.md) |
 | SEC-014 deletion | The audit log and backups keep what was recorded |
-| PostgreSQL | Supported by the code, not run in any test |
+| PostgreSQL | Every test that uses a database also runs on PostgreSQL 16 in CI; `test_migrations.py` upgrades a 0.1.0 database there and on SQLite. Backup and restore are SQLite's: PostgreSQL has its own tools |
 | Correcting a registered evidence reference | Not possible yet; register a new one |
 
 ## Next, in order
 
 1. TLS in `serve`, or a documented proxy.
-2. Run the tests against PostgreSQL, and a way to migrate a changed column.
-3. History of evidence reviews and of implementations as records, and correcting an evidence reference.
-4. Log successful sign-ins and the caller's address.
-5. Contract documents, risk links and analysis requests in the desktop program.
+2. History of evidence reviews and of implementations as records, and correcting an evidence reference.
+3. Log successful sign-ins and the caller's address.
+4. Contract documents, risk links and analysis requests in the desktop program.
 
 ## How it is tested
 
@@ -58,4 +57,5 @@ the specification, control assurance, is in [AssuranceMesh](https://github.com/m
   2026 the three programs were run together by hand over HTTP, with invented data: a real analysis was asked for and kept.
 - **Destructive functions**: a project with a record in every table is exported, deleted and restored, and a test
   fails if a new table is not placed.
-- **CI**: ruff, mypy and pytest on Python 3.10, 3.12, 3.13 and 3.15, and known vulnerabilities in the dependencies.
+- **CI**: ruff, mypy and pytest on Python 3.10, 3.12, 3.13 and 3.15, the database tests on PostgreSQL 16, and known
+  vulnerabilities in the dependencies.
