@@ -6,7 +6,7 @@
 |---|---|---|
 | Someone else reads the database file | A new SQLite file, a backup and an export are readable by their owner only | The files are not encrypted: use disk encryption |
 | A caller without rights reads or changes | API tokens kept as hashes, with expiry; a role on every route, or it is refused; single sign-on (OpenID Connect) gives people a session of at most 24 hours, with the role from their claims | There are no local users or passwords; someone closed at the identity provider keeps a session until it runs out |
-| Tokens or data are read on the network | Calls to other programs need https, except to this computer | `serve` itself speaks http: put a proxy with TLS in front of it before others use it |
+| Tokens or data are read on the network | Calls to other programs need https, except to this computer; a proxy with TLS in front of `serve`, set up as in [TLS](#tls-a-proxy-in-front-of-serve) | `serve` itself speaks http, so the proxy is the operator's to run and keep |
 | A conclusion is changed afterwards | It cannot be changed, only replaced; every change is in the audit log | Someone with the database file can remove the newest entries of the log unseen: note the head hash from `backup` elsewhere |
 | A restored backup makes a revoked token valid | Every token is revoked by a restore | New tokens must be made |
 | A damaged or altered backup is restored | It is checked first, and what was there is kept beside the database | |
@@ -34,13 +34,13 @@ the program: they are the operator's.
 | 1.6 Compliance | Operator | |
 | 1.7 Incident handling | Operator | |
 | 1.8 Data handling | Operator | |
-| 2.1 Single sign-on | No | CoreMesh has OpenID Connect; it is not connected |
-| 2.2 HTTPS only | No | Needs a proxy, which must also redirect and set HSTS |
+| 2.1 Single sign-on | Yes | OpenID Connect through `coremesh.sso`; not yet tried against a real identity provider |
+| 2.2 HTTPS only | Operator | A proxy that redirects and sets HSTS, as in [TLS](#tls-a-proxy-in-front-of-serve) |
 | 2.3 Security headers | Yes | CSP, no framing, no caching |
 | 2.4 Password policy | Not applicable | There are no passwords |
 | 2.5 Security libraries | Yes | SQLAlchemy and FastAPI |
 | 2.6 Dependency patching | Partly | Known vulnerabilities are looked up on each push and weekly; only CoreMesh is pinned, by checksum |
-| 2.7 Logging | Partly | Changes, exports and refused requests are logged. Successful sign-ins are not, an address is only kept for refusals, and changed wording is in the log |
+| 2.7 Logging | Partly | Changes, exports, refused requests and sign-ins are logged, the last two with the caller's address. A sign-in with an API token is its first use from an address in a day (or since `serve` started), not every request. Changed wording is in the log |
 | 2.8 Encryption | Partly | In transit to other programs; not of the database or backups |
 | 3.1 List of data | Yes | Below |
 | 3.2 Data flow diagram | Yes | Below |
@@ -70,3 +70,34 @@ the program: they are the operator's.
                                   │  └── reads control status ── AssuranceMesh
                                   └── asks for an analysis (risk ids are kept here) ──► RiskMesh
 ```
+
+## TLS: a proxy in front of `serve`
+
+`serve` speaks plain http on `127.0.0.1:8100`. Before anyone else uses it, put a proxy with TLS in front, on the
+same computer, and keep `serve` on `127.0.0.1` so that nothing reaches it but the proxy.
+
+**Why a proxy, not TLS in `serve`.** It is the simpler to keep: there is no code in ContractMesh for it, the
+proxy renews its certificate by itself, sends plain http over to https, and sets HSTS. TLS in `serve` would do
+none of the three: a new certificate would mean a restart, and a second listener would be needed for the
+redirect. The same proxy can serve AssuranceMesh (`127.0.0.1:8200`) under a name of its own.
+
+With [Caddy](https://caddyserver.com) (one program, also on Windows), a `Caddyfile`:
+
+```text
+contractmesh.example.org {
+    reverse_proxy 127.0.0.1:8100
+    header Strict-Transport-Security "max-age=31536000"
+}
+```
+
+- Caddy gets a certificate for a public name by itself. For a name only inside the organisation, give it the
+  organisation's certificate (`tls cert.pem key.pem` in the block), or `tls internal` and trust Caddy's root on
+  the clients.
+- Single sign-on: register `https://contractmesh.example.org/api/v1/auth/oidc/callback` at the identity provider
+  and set it as `CONTRACTMESH_OIDC_REDIRECT_URI`. The login cookie is then only sent over https.
+- The caller's address in the audit log: uvicorn takes it from the proxy's `X-Forwarded-For` when the proxy is on
+  `127.0.0.1`. A proxy on another computer must be named in `FORWARDED_ALLOW_IPS`, or every entry has the proxy's
+  address.
+- Other programs, such as RiskMesh, then call `https://contractmesh.example.org`.
+- Check it: `curl -I http://contractmesh.example.org/health` answers with a redirect, and
+  `curl -I https://contractmesh.example.org/health` with `Strict-Transport-Security`.

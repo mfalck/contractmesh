@@ -35,6 +35,17 @@ def test_without_a_valid_token_nothing_is_answered_and_the_refusal_is_audited(cm
     assert len(refused) == 3 and refused[0]["changes"]["path"] == "/api/v1/projects"
 
 
+def test_the_first_use_of_a_token_from_an_address_is_a_sign_in_in_the_audit_log(cm, tokens):
+    client = TestClient(create_app(cm))
+    for _ in range(3):
+        assert client.get("/api/v1/projects", headers=bearer(tokens["viewer"])).status_code == 200
+    assert client.get("/api/v1/projects", headers=bearer(tokens["editor"])).status_code == 200
+    signed_in = [e for e in cm.audit_log(entity_type="request") if e["action"] == "SIGN_IN"]
+    assert [(e["actor"], e["changes"]["how"], e["changes"]["address"]) for e in signed_in] == [
+        ("token:viewer-app", "API token", "testclient"), ("token:editor-app", "API token", "testclient")]
+    assert signed_in[0]["changes"]["role"] == "viewer" and signed_in[0]["changes"]["path"] == "/api/v1/projects"
+
+
 def test_roles_decide_what_a_token_may_do(cm, tokens):
     client = TestClient(create_app(cm))
     body = {"key": "OUT-1", "name": "Outsourcing (invented)"}

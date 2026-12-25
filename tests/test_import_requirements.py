@@ -192,8 +192,8 @@ def test_a_viewer_cannot_import(cm, project):
         apply(cm, BACKUP)
 
 
-def test_the_command_line(cm, project, tmp_path, monkeypatch, capsys):
-    monkeypatch.setenv("CONTRACTMESH_DB", str(tmp_path / "cm.db"))
+def test_the_command_line(cm, project, database_url, tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("CONTRACTMESH_DB", database_url)   # the database cm uses, SQLite or PostgreSQL
     file = tmp_path / "krav.xlsx"
     file.write_bytes(book(BACKUP, ["SEC-2", "Log", "Logs kept.", None, None, None, "snarest"]))
     command = ["requirement", "import", "OUT-1", str(file), "--source", "Bilag 7"]

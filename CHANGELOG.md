@@ -9,6 +9,15 @@
   (*Link to a risk…*), and analysis requests, sent to RiskMesh and answered, on the new *Risk analysis* page. A risk is
   chosen by its name from RiskMesh's list; when RiskMesh is not set up or does not answer, the form says what to do
   and offers the risks already linked here. The RiskMesh adapter reads that list from `GET /api/risks`.
+- Sign-ins are in the audit log as `SIGN_IN`, with the caller's address: each sign-in with the identity provider,
+  and the first use of an API token or session from an address in a day (or since `serve` started).
+- `docs/security.md` says how to put a proxy with TLS in front of `serve`, and why that rather than TLS in `serve`.
+
+### Changed
+
+- Single sign-on is CoreMesh 0.2's `coremesh.sso` instead of ContractMesh's own copy; settings, routes and session
+  tokens are as before. CoreMesh is now `coremesh[sql,http,oidc,sso]` 0.2.0.
+
 - The desktop program records contracts, gaps, milestones and activities, maps a requirement to a control and ends
   the mapping, and keeps a project's holidays. A control is chosen by its number and title from AssuranceMesh's list,
   and that is kept as its name; when AssuranceMesh is not set up or does not answer, the form says what to do. Gaps are moved on and closed with evidence, and activities are verified
@@ -29,8 +38,22 @@
   AssuranceMesh use: a person is `issuer|subject` in the audit log, gets the role their claims map to, and a
   session token (`cms_`) of 8 hours. Someone the map gives no role is refused, and the refusal is logged.
 
+- The database has a schema version, and a new version migrates an older database when it opens it: in one
+  transaction, after a copy of a SQLite file is kept beside it. A database from a newer ContractMesh is refused, and one
+  lacking a column that no migration adds is refused with the column's name (`migrations.py`).
+- The tests that use a database run on PostgreSQL too when `CONTRACTMESH_TEST_POSTGRES` is set, and CI runs them
+  against PostgreSQL 16.
+
+### Changed
+
+- Where evidence and a contract document version are kept (`reference`, `location`) can be longer than 500
+  characters, as a SharePoint link often is. Schema version 2 widens the columns on PostgreSQL.
+
 ### Fixed
 
+- A text longer than its column, such as a project name over 200 characters, is refused naming the field. Before,
+  SQLite kept it and PostgreSQL refused it with the driver's message.
+- On PostgreSQL times were kept in the server's time zone and read back as UTC; every connection now uses UTC.
 - The test that every API route names its role checked no route with FastAPI 0.165, which keeps included
   routers nested; it now finds them, and fails if it finds fewer than 40.
 

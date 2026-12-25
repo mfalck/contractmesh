@@ -16,6 +16,7 @@ import datetime as dt
 from typing import Any, ClassVar, Dict, List, Optional
 
 from coremesh import sql as audit_sql
+from coremesh.sso import SessionColumns
 from sqlalchemy import JSON, Boolean, Date, Float, ForeignKey, Integer, MetaData, String, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -175,7 +176,7 @@ class ContractDocumentVersion(Audited, Base):
     document_id: Mapped[str] = mapped_column(ForeignKey("contract_documents.id"))
     label: Mapped[str] = mapped_column(String(40))                         # e.g. "1.2"
     issued: Mapped[Optional[dt.date]] = mapped_column(Date)
-    location: Mapped[Optional[str]] = mapped_column(String(500))          # where the approved copy is
+    location: Mapped[Optional[str]] = mapped_column(Text)                  # where the approved copy is
     sha256: Mapped[Optional[str]] = mapped_column(String(64))             # of that copy, if known
     notes: Mapped[Optional[str]] = mapped_column(Text)
 
@@ -299,7 +300,7 @@ class Evidence(Audited, Base):
     title: Mapped[str] = mapped_column(String(300))
     kind: Mapped[str] = mapped_column(String(30), default="OTHER")
     source: Mapped[Optional[str]] = mapped_column(String(200))           # who issued it
-    reference: Mapped[str] = mapped_column(String(500))                  # where it is
+    reference: Mapped[str] = mapped_column(Text)                           # where it is
     period_start: Mapped[Optional[dt.date]] = mapped_column(Date)
     period_end: Mapped[Optional[dt.date]] = mapped_column(Date)
     scope: Mapped[Optional[str]] = mapped_column(Text)
@@ -433,15 +434,9 @@ class ApiToken(Audited, Base):
     revoked: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
-class SsoSession(Audited, Base):
-    """A sign-in with the identity provider: the person, the role their claims gave, and until when."""
+class SsoSession(Audited, SessionColumns, Base):
+    """A sign-in with the identity provider: the person, the role their claims gave, and until when (coremesh.sso)."""
     __tablename__ = "sso_sessions"
-    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
-    external_id: Mapped[str] = mapped_column(String(400))                 # issuer|subject: the same in every Mesh app
-    username: Mapped[str] = mapped_column(String(200))
-    role: Mapped[str] = mapped_column(String(10))
-    expires: Mapped[dt.datetime] = mapped_column()
-    revoked: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 SECRET_FIELDS = ("token_hash",)
