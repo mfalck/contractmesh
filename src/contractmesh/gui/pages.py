@@ -25,6 +25,7 @@ from .. import import_requirements as imp
 from ..service import ContractMesh
 from . import dialogs, records, risks
 from .base import Page, browser, heading, noted, wording
+from .evidence import EvidencePage
 from .i18n import tr, tr_message
 from .widgets import (
     APPLICABILITY,
@@ -314,6 +315,7 @@ ATTENTION: Tuple[Tuple[str, str, str, bool], ...] = (
     ("to_review", "Something it rests on changed", "", False),
     ("assessed_on_an_older_version", "Concluded on an earlier wording", "", False),
     ("concluded_on_weak_evidence", "Concluded on weak evidence", "", False),
+    ("evidence_corrected", "Evidence corrected after its review", "", False),
     ("evidence_insufficient", "Evidence not sufficient", "", False),
     ("evidence_not_reviewed", "Evidence not reviewed", "", False),
     ("controls_to_review", "Control to look at", "", False),
@@ -629,7 +631,7 @@ class ImportPage(Page):
 PAGES: Tuple[Tuple[str, Callable[[ContractMesh], Page]], ...] = (
     ("Requirements", RequirementsPage), ("Contracts", records.ContractsPage), ("Gaps", records.GapsPage),
     ("Plan", records.PlanPage), ("Needs attention", AttentionPage), ("From Excel", ImportPage),
-    ("Risk analysis", risks.AnalysisPage))
+    ("Risk analysis", risks.AnalysisPage), ("Evidence", EvidencePage))
 
 # where a record is opened: the page's place in PAGES
 OPENS = {"requirement": 0, "contract": 1, "gap": 2, "milestone": 3, "activity": 3}

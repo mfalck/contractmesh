@@ -191,7 +191,7 @@ class EvidenceReviewForm(Form):
 
     def save(self) -> Any:
         return self.cm.review_evidence(self.evidence.id, self.state.currentData(), words_of(self.by) or "",
-                                       limitations=words_of(self.limits))
+                                       limitations=words_of(self.limits) or "")
 
 
 class AssessmentForm(Form):

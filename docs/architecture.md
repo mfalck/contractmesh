@@ -61,7 +61,8 @@ Project ─┬─ Contract ─── ContractDocument ─── ContractDocument
          │               └─ ComplianceAssessment ··► Evidence, control assessments (AssuranceMesh)
          ├─ Gap ─┬─ RiskLink ······················► risk (RiskMesh)
          │       └─ Activity ─► Milestone
-         ├─ Evidence                                 may also be shared between projects
+         ├─ Evidence ─┬─ EvidenceReview              may also be shared between projects
+         │            └─ EvidenceCorrection
          └─ AnalysisRequest ·······················► run (RiskMesh), with its answer as it came
 
 Supplier, Customer, Service, Agreement               shared by all projects
@@ -73,7 +74,8 @@ A dotted line is a reference to another program: `{app, type, id, label}`.
 ## Database design
 
 - Every table has a UUID as text for its key, so a record can be referred to from elsewhere.
-- `requirement_versions`, `applicability`, `mappings` and `compliance_assessments` only grow. A mapping may be
+- `requirement_versions`, `applicability`, `mappings`, `compliance_assessments`, `evidence_reviews` and
+  `evidence_corrections` only grow. A mapping may be
   marked as ended, and a mapping or conclusion as needing review; nothing else about them can change. The newest row
   is the current one.
 - Lists of ids and references to other programs are JSON columns. The service checks that ids of our own exist.

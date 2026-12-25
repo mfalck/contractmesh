@@ -300,6 +300,17 @@ def create_app(cm: ContractMesh, *, open_without_token: bool = False, allowed_ho
         b = dict(body)
         return as_dict(cm.review_evidence(evidence_id, _pop(b, "state"), _pop(b, "reviewed_by"), **b))
 
+    @v1.post("/evidence/{evidence_id}/correct")
+    @needs("editor")
+    def correct_evidence(evidence_id: str, body: Dict[str, Any] = Body(...)) -> Any:
+        b = dict(body)
+        return as_dict(cm.correct_evidence(evidence_id, _pop(b, "reason"), **b))
+
+    @v1.get("/evidence/{evidence_id}/history")
+    @needs("viewer")
+    def evidence_history(evidence_id: str) -> Any:
+        return as_dict(cm.evidence_history(evidence_id))
+
     @v1.get("/projects/{project}/gaps")
     @needs("viewer")
     def list_gaps(project: str, state: Optional[str] = None) -> Any:

@@ -17,10 +17,10 @@ from test_import_requirements import BACKUP, book  # noqa: E402
 from contractmesh import adapters, cli, models  # noqa: E402
 from contractmesh import assurance as statuses  # noqa: E402
 from contractmesh import import_requirements as imp  # noqa: E402
-from contractmesh.gui import dialogs, i18n, pages, records, risks, widgets  # noqa: E402
+from contractmesh.gui import dialogs, evidence, i18n, pages, records, risks, widgets  # noqa: E402
 from contractmesh.gui.app import MainWindow  # noqa: E402
 
-CONTRACTS, GAPS, PLAN, ATTENTION, IMPORT, ANALYSIS = 1, 2, 3, 4, 5, 6
+CONTRACTS, GAPS, PLAN, ATTENTION, IMPORT, ANALYSIS, EVIDENCE = 1, 2, 3, 4, 5, 6, 7
 
 
 @pytest.fixture
@@ -78,7 +78,7 @@ def test_every_text_in_the_code_has_a_danish_one_with_the_same_values():
                   widgets.ACTIVITY_STATE, widgets.VERIFICATION, widgets.CONTROL_DIMENSION, widgets.CONTROL_CONCLUSION,
                   widgets.LINK, widgets.LINK_BACK):
         used |= set(names.values())
-    used |= {name for name, _ in pages.PAGES} | {x[1] for x in pages.ATTENTION}
+    used |= set(evidence.CORRECTED.values()) | {name for name, _ in pages.PAGES} | {x[1] for x in pages.ATTENTION}
     assert sorted(used - set(danish)) == []
 
     def values(text):
@@ -252,6 +252,32 @@ def test_what_needs_attention_opens_what_it_is_about(window, cm, requirement, sa
     page.items.setCurrentCell(0, 0)
     page.open_item()
     assert window.stack.currentIndex() == 0 and window.pages[0].table.key() == requirement.id and said == []
+
+
+def test_evidence_is_reviewed_and_corrected_and_both_are_shown(window, cm, project, requirement, said):
+    window.nav.setCurrentRow(EVIDENCE)
+    page = window.pages[EVIDENCE]
+    e = cm.register_evidence("Restore log", "case 17", project_id=project.id, requirement_ids=[requirement.id])
+    page.refresh()
+    page.choose(e.id)
+    assert cells(page.table, 5) == [requirement.key]
+    assert fill(dialogs.EvidenceReviewForm(page, cm, page.chosen()), state="SUFFICIENT", by="Ann").state == "SUFFICIENT"
+    page.refresh()
+    form = evidence.EvidenceCorrectionForm(page, cm, page.chosen(), page.requirements)
+    assert fill(form, reference="case 71") is None and "Say why it is corrected" in said.pop()
+    assert fill(form, reason="Mistyped").requirement_ids == [requirement.id]
+    page.refresh()
+    text = page.text.toPlainText()
+    assert "case 17 → case 71" in text and "Mistyped" in text and "review it again" in text and "Ann" in text
+    assert cells(page.table, 0) == ["Sufficient · look again"]
+    page.state.setCurrentIndex(page.state.findData("EXPIRED"))
+    assert cells(page.table, 0) == []
+    i18n.set_language("da")
+    window.build()
+    window.nav.setCurrentRow(EVIDENCE)
+    page = window.pages[EVIDENCE]
+    page.choose(e.id)
+    assert "Rettelser" in page.text.toPlainText() and "Mistyped" in page.text.toPlainText() and said == []
 
 
 def test_the_page_knows_every_list_of_the_dashboard(cm, project):

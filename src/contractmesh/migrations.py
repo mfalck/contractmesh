@@ -33,7 +33,7 @@ from . import models
 
 log = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 BASELINE = 1            # the schema of 0.1.0, which did not record a version
 META = Table("contractmesh_meta", MetaData(), Column("key", String(64), primary_key=True),
              Column("value", String(255)))
@@ -74,7 +74,13 @@ def _2_long_locations(conn: Connection) -> None:
     widen_to_text(conn, "contract_document_versions", "location")
 
 
-MIGRATIONS: Dict[int, Callable[[Connection], None]] = {2: _2_long_locations}
+def _3_evidence_history(conn: Connection) -> None:
+    """Version 3: reviews and corrections of evidence are records of their own (create_all adds the tables). A review
+    from before is known from the evidence itself, and becomes the first when something is changed."""
+    add_column(conn, "evidence", "corrected_since_review")
+
+
+MIGRATIONS: Dict[int, Callable[[Connection], None]] = {2: _2_long_locations, 3: _3_evidence_history}
 
 
 def version(conn: Connection) -> Optional[int]:

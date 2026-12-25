@@ -33,6 +33,8 @@ from .models import (
     ControlSnapshot,
     Customer,
     Evidence,
+    EvidenceCorrection,
+    EvidenceReview,
     Gap,
     Mapping,
     Milestone,
@@ -804,18 +806,86 @@ class ContractMesh:
 
     def review_evidence(self, evidence_id: str, state: str, reviewed_by: str, limitations: Optional[str] = None,
                         reviewed_on: Any = None) -> Evidence:
+        """The newest review is the evidence's state; the earlier ones stay as history."""
         with self.write() as s:
             e = self.get(s, Evidence, evidence_id)
+            before = self._reviews(s, e, keep=True)
             one_of(state, ("REVIEWED", "SUFFICIENT", "INSUFFICIENT"), "The review")
             if not (reviewed_by or "").strip():
                 raise ValidationError("Say who reviewed it.")
             if state == "INSUFFICIENT" and not ((limitations or e.limitations or "").strip()):
                 raise ValidationError("Say why it is not enough (limitations).")
-            e.state, e.reviewed_by = state, reviewed_by
+            e.state, e.reviewed_by = state, reviewed_by.strip()
             e.reviewed_on = _date(reviewed_on, "reviewed_on") or today()
             if limitations is not None:
                 e.limitations = limitations
+            e.corrected_since_review = False
+            self._new(s, self._review_of(e, len(before) + 1))
             return e
+
+    LOOKED_AT = ("reference", "kind", "source", "period_start", "period_end", "scope", "requirement_ids", "service_ids",
+                 "controls")                                    # a review rests on these
+    CORRECTABLE = ("title", *LOOKED_AT, "expires")
+
+    def _facts(self, e: Evidence) -> Dict[str, Any]:
+        """What the reference says, as it is stored in the history."""
+        out: Dict[str, Any] = {}
+        for name in self.CORRECTABLE:
+            value = getattr(e, name)
+            if name in ("requirement_ids", "service_ids"):
+                value = sorted(value or [])
+            elif name == "controls":
+                value = value or []
+            out[name] = value.isoformat() if isinstance(value, dt.date) else value
+        return out
+
+    def _review_of(self, e: Evidence, number: int) -> EvidenceReview:
+        return EvidenceReview(evidence_id=e.id, number=number, state=e.state, limitations=e.limitations,
+                              reviewed_by=e.reviewed_by, reviewed_on=e.reviewed_on, looked_at=self._facts(e))
+
+    def _reviews(self, s: Session, e: Evidence, keep: bool = False) -> List[EvidenceReview]:
+        """The reviews, oldest first. One from before there was a history is known from the evidence itself, and is
+        stored as the first (`keep`) before anything is changed."""
+        found = list(s.scalars(select(EvidenceReview).where(EvidenceReview.evidence_id == e.id)
+                               .order_by(EvidenceReview.number)))
+        if not found and e.reviewed_by:
+            found = [self._review_of(e, 1)]
+            if keep:
+                self._new(s, found[0])
+        return found
+
+    def correct_evidence(self, evidence_id: str, reason: str, **fields: Any) -> Evidence:
+        """Corrects what was registered wrongly. What it was, who corrected it and why is kept. The review stays, but
+        is marked when what it looked at is no longer what is registered. Limitations are changed by a review."""
+        if not (reason or "").strip():
+            raise ValidationError("Say why it is corrected.")
+        with self.write(reason) as s:
+            e = self.get(s, Evidence, evidence_id)
+            reviews = self._reviews(s, e, keep=True)
+            before = self._facts(e)
+            for name in ("title", "reference"):
+                if name in fields:
+                    fields[name] = str(fields[name] or "").strip()
+            self._apply(e, fields, self.CORRECTABLE)
+            self._check_evidence(s, e)
+            after = self._facts(e)
+            changes = {k: [before[k], after[k]] for k in after if after[k] != before[k]}
+            if not changes:
+                raise ValidationError("Nothing is changed.")
+            if reviews and set(changes) & set(self.LOOKED_AT):
+                e.corrected_since_review = True
+            self._new(s, EvidenceCorrection(
+                evidence_id=e.id, changes=changes, reason=reason.strip(), after_review=len(reviews),
+                corrected_by=self.caller.actor or self.local_actor))
+            return e
+
+    def evidence_history(self, evidence_id: str) -> Dict[str, Any]:
+        """The evidence, with every review and correction of it, oldest first."""
+        with self.read() as s:
+            e = self.get(s, Evidence, evidence_id)
+            corrections = select(EvidenceCorrection).where(EvidenceCorrection.evidence_id == e.id)
+            return {"evidence": e, "reviews": self._reviews(s, e),
+                    "corrections": list(s.scalars(corrections.order_by(EvidenceCorrection.created_at)))}
 
     @staticmethod
     def evidence_state(e: Evidence, on: Optional[dt.date] = None) -> str:
@@ -1227,6 +1297,7 @@ class ContractMesh:
             "evidence_not_reviewed": [document(e) for e in evidence if state[e.id] == "REGISTERED"],
             "evidence_insufficient": [document(e, why=e.limitations) for e in evidence
                                       if state[e.id] == "INSUFFICIENT"],
+            "evidence_corrected": [document(e) for e in evidence if e.corrected_since_review],
             "evidence_expired": [document(e, expires=e.expires) for e in evidence if state[e.id] == "EXPIRED"],
             "evidence_expiring": [document(e, expires=e.expires) for e in evidence
                                   if e.expires and on <= e.expires <= soon],

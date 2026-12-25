@@ -15,7 +15,8 @@ It is one of three programs that call each other over their APIs, with a shared 
 | [CoreMesh](https://github.com/mfalck/coremesh) (library) | audit chain, API tokens and roles, HTTP guards, correlation ids |
 
 ContractMesh works on its own. When RiskMesh or AssuranceMesh is not there, what it has from them is
-shown as it was, and a request for analysis is kept until it can be sent. How to run them together:
+shown as it was, and a request for analysis is kept until it can be sent. What is built is in
+[docs/status.md](docs/status.md), and what comes next in [the shared roadmap](https://github.com/mfalck/coremesh/blob/main/ROADMAP.md). How to run them together:
 [CoreMesh's guide](https://github.com/mfalck/coremesh/blob/main/docs/running-together.md).
 
 ## What it will not do for you
@@ -72,6 +73,9 @@ database as the command line; its address is shown at the bottom left.
   or a requirement, says that it may give rise to a risk in RiskMesh, chosen by its name from RiskMesh's list (set
   `CONTRACTMESH_RISKMESH_URL`; without it, or when RiskMesh does not answer, only the risks already linked here are
   offered, and the form says so).
+- **Evidence:** where the documents are kept, and every review of them, with who made it, when, and what it looked at.
+  *Correct…* is for a reference that was registered wrongly: what it was is kept too, and a review of something else
+  than what is now registered is marked, until someone reviews it again.
 - **Plan:** milestones, and the activities that close the gaps, with dates or days after the commencement date. An
   activity is marked done, and then verified by someone with evidence.
 - **Needs attention:** deadlines, and what must be looked at again. Double-click a requirement, gap or activity to open

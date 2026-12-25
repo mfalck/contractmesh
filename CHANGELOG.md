@@ -4,6 +4,10 @@
 
 ### Added
 
+- Every review of evidence is kept, with who made it, when, and what it looked at; before, a new review replaced the
+  last. A reference that was registered wrongly can be corrected with a reason. What it was is kept, and a review of
+  something else than what is now registered is marked until someone reviews it again. On the new *Evidence* page, and
+  over the API (`POST /evidence/{id}/correct`, `GET /evidence/{id}/history`). The database becomes schema version 3.
 - The desktop program records what was only recorded over the API: a contract's documents and their versions
   (*Add document…*, *New document version…* on Contracts), links from a gap or requirement to a risk in RiskMesh
   (*Link to a risk…*), and analysis requests, sent to RiskMesh and answered, on the new *Risk analysis* page. A risk is
