@@ -34,6 +34,8 @@ def fill(cm, key):
     cm.map_control(parent.id, CONTROL)
     cm.map_control(parent.id, CONTROL, coverage="PARTIAL", rationale="Databases.")
     e = cm.register_evidence("Test", "dms://t", project_id=cm.project(key).id, requirement_ids=[parent.id])
+    cm.review_evidence(e.id, "SUFFICIENT", "Lead")
+    cm.correct_evidence(e.id, "Mistyped", reference="dms://t1")
     cm.assess_compliance(parent.id, "COMPLIANT", "Tested.", "Lead", evidence_ids=[e.id])
     g = cm.create_gap(key, "G-1", "Files", "IMPLEMENTATION", requirement_id=parent.id, control=CONTROL)
     cm.link_risk(RISK, gap_id=g.id)
@@ -54,7 +56,8 @@ def test_an_export_holds_every_record_of_the_project_and_only_its(cm):
     out = json.loads(json.dumps(cm.export_project("ONE")))
     assert {name: len(rows) for name, rows in out["records"].items()} == one and all(one.values())
     assert {name: len(rows) for name, rows in out["referred_to"].items()} == {
-        "agreements": 1, "services": 1, "suppliers": 1, "customers": 1, "evidence": 0}
+        "agreements": 1, "services": 1, "suppliers": 1, "customers": 1, "evidence": 0,
+        "evidence_reviews": 0, "evidence_corrections": 0}
     assert "TWO" not in json.dumps(out) and "Secret wording." in json.dumps(out)
 
 
@@ -88,6 +91,8 @@ def test_a_project_others_rest_on_is_not_deleted(cm):
     cm.create_project("TWO", "Another")
     other = cm.create_requirement("TWO", "R", "R", "Text", source_reference="x")
     shared = cm.register_evidence("Shared", "dms://s", requirement_ids=[parent.id, other.id])
+    cm.review_evidence(shared.id, "SUFFICIENT", "Lead")
+    assert [len(cm.export_project("TWO")["referred_to"][x]) for x in ("evidence", "evidence_reviews")] == [1, 1]
     cm.update_project("ONE", archived=True)
     cm.assess_compliance(other.id, "COMPLIANT", "Same test.", "Lead", evidence_ids=[e.id])
     with pytest.raises(ConflictError, match="ComplianceAssessment"):

@@ -29,21 +29,17 @@ the specification, control assurance, is in [AssuranceMesh](https://github.com/m
 | Requirement | State |
 |---|---|
 | ARC-001, section 19: control assurance inside ContractMesh | Deliberately not: a program of its own |
-| UX: navigation between projects, contracts, requirements and so on | Desktop program: projects, requirements, contracts and their documents, mappings, gaps, risk links, milestones, activities, analysis requests, what needs attention, import: `test_gui.py` |
+| UX: navigation between projects, contracts, requirements and so on | Desktop program: projects, requirements, contracts and their documents, mappings, gaps, risk links, milestones, activities, analysis requests, evidence, what needs attention, import: `test_gui.py` |
 | Requirements from a workbook | Done, on the command line and in the desktop program: `test_import_requirements.py`. Not over the API |
 | CM-007 project configuration | `settings` is kept but nothing reads it; commencement date and holidays are used |
 | RM-003 control information to RiskMesh | Kept with the request and sent with it; RiskMesh records it with the run (not with a RiskMesh before 1.1) |
-| CA-016, EV-010 history of an implementation and of evidence reviews | In the audit log only |
+| CA-016, EV-010 history of an implementation and of evidence reviews | Done: `test_evidence_history.py`; an implementation's in AssuranceMesh, `test_implementation_history.py` |
 | CA-054 finding linked to remediation | Through a gap here that refers to the finding |
 | Assessment assumptions as a field | Written in the rationale or limitations |
 | SEC-006 TLS | By a proxy in front, set up as in [security.md](security.md#tls-a-proxy-in-front-of-serve); not tried with a real certificate |
 | SEC-014 deletion | The audit log and backups keep what was recorded |
 | PostgreSQL | Every test that uses a database also runs on PostgreSQL 16 in CI; `test_migrations.py` upgrades a 0.1.0 database there and on SQLite. Backup and restore are SQLite's: PostgreSQL has its own tools |
-| Correcting a registered evidence reference | Not possible yet; register a new one |
-
-## Next, in order
-
-1. History of evidence reviews and of implementations as records, and correcting an evidence reference.
+| Correcting a registered evidence reference | Done, with a reason, and what it was is kept: `test_evidence_history.py` |
 
 ## How it is tested
 

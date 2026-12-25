@@ -25,6 +25,7 @@ def owned(project_id: str) -> List[Tuple[Any, Any]]:
     gaps = select(m.Gap.id).where(m.Gap.project_id == project_id)
     contracts = select(m.Contract.id).where(m.Contract.project_id == project_id)
     documents = select(m.ContractDocument.id).where(m.ContractDocument.contract_id.in_(contracts))
+    evidence = select(m.Evidence.id).where(m.Evidence.project_id == project_id)
     return [
         (m.RiskLink, or_(m.RiskLink.gap_id.in_(gaps), m.RiskLink.requirement_id.in_(requirements))),
         (m.Activity, m.Activity.project_id == project_id),
@@ -38,6 +39,8 @@ def owned(project_id: str) -> List[Tuple[Any, Any]]:
                                 m.RequirementLink.to_id.in_(requirements))),
         (m.RequirementVersion, m.RequirementVersion.requirement_id.in_(requirements)),
         (m.Gap, m.Gap.project_id == project_id),
+        (m.EvidenceReview, m.EvidenceReview.evidence_id.in_(evidence)),
+        (m.EvidenceCorrection, m.EvidenceCorrection.evidence_id.in_(evidence)),
         (m.Evidence, m.Evidence.project_id == project_id),
         (m.Requirement, m.Requirement.project_id == project_id),
         (m.ContractDocumentVersion, m.ContractDocumentVersion.document_id.in_(documents)),
@@ -96,6 +99,11 @@ def export(s: Session, project: m.Project) -> Dict[str, Any]:
     requirement_ids = {r["id"] for r in records["requirements"]}
     also["evidence"] = [_row(e) for e in s.scalars(select(m.Evidence)) if e.project_id != project.id
                         and (e.id in named or _mentions(e.requirement_ids, requirement_ids))]
+    shared = {e["id"] for e in also["evidence"]}
+    history: List[Any] = [m.EvidenceReview, m.EvidenceCorrection]
+    for cls in history:
+        also[cls.__tablename__] = [_row(x) for x in s.scalars(select(cls).order_by(cls.created_at))
+                                   if x.evidence_id in shared]
     return {"format": FORMAT, "format_version": 1, "exported_at": m.now().isoformat(timespec="seconds"),
             "project": project.key, "records": records, "referred_to": also}
 
@@ -107,6 +115,8 @@ def remove(s: Session, project: m.Project) -> Dict[str, int]:
     ids = set().union(*mine.values())
     users = []
     for cls, own in mine.items():
+        if cls in (m.EvidenceReview, m.EvidenceCorrection):     # they say what shared evidence was, not what it is
+            continue
         for x in s.scalars(select(cls)):
             if x.id in own:
                 continue
