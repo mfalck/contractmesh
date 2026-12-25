@@ -29,7 +29,7 @@ the specification, control assurance, is in [AssuranceMesh](https://github.com/m
 | Requirement | State |
 |---|---|
 | ARC-001, section 19: control assurance inside ContractMesh | Deliberately not: a program of its own |
-| UX: navigation between projects, contracts, requirements and so on | Desktop program: projects, requirements, contracts, mappings, gaps, milestones, activities, what needs attention, import: `test_gui.py`. Contract documents, risk links and analysis requests are recorded over the API |
+| UX: navigation between projects, contracts, requirements and so on | Desktop program: projects, requirements, contracts and their documents, mappings, gaps, risk links, milestones, activities, analysis requests, what needs attention, import: `test_gui.py` |
 | Requirements from a workbook | Done, on the command line and in the desktop program: `test_import_requirements.py`. Not over the API |
 | CM-007 project configuration | `settings` is kept but nothing reads it; commencement date and holidays are used |
 | RM-003 control information to RiskMesh | Kept with the request and sent with it; RiskMesh records it with the run (not with a RiskMesh before 1.1) |
@@ -44,7 +44,6 @@ the specification, control assurance, is in [AssuranceMesh](https://github.com/m
 ## Next, in order
 
 1. History of evidence reviews and of implementations as records, and correcting an evidence reference.
-2. Contract documents, risk links and analysis requests in the desktop program.
 
 ## How it is tested
 

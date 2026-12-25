@@ -4,6 +4,11 @@
 
 ### Added
 
+- The desktop program records what was only recorded over the API: a contract's documents and their versions
+  (*Add document…*, *New document version…* on Contracts), links from a gap or requirement to a risk in RiskMesh
+  (*Link to a risk…*), and analysis requests, sent to RiskMesh and answered, on the new *Risk analysis* page. A risk is
+  chosen by its name from RiskMesh's list; when RiskMesh is not set up or does not answer, the form says what to do
+  and offers the risks already linked here. The RiskMesh adapter reads that list from `GET /api/risks`.
 - Sign-ins are in the audit log as `SIGN_IN`, with the caller's address: each sign-in with the identity provider,
   and the first use of an API token or session from an address in a day (or since `serve` started).
 - `docs/security.md` says how to put a proxy with TLS in front of `serve`, and why that rather than TLS in `serve`.

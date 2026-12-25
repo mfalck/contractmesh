@@ -25,10 +25,12 @@ from .widgets import button, guarded, label
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, cm: ContractMesh, database: str = "", assurance: Optional[Callable[[], Any]] = None):
-        """`assurance` gives AssuranceMesh's adapter when a form needs its controls; None when it is not set up."""
+    def __init__(self, cm: ContractMesh, database: str = "", assurance: Optional[Callable[[], Any]] = None,
+                 riskmesh: Optional[Callable[[], Any]] = None):
+        """`assurance` and `riskmesh` give the other program's adapter when a form needs its controls or risks;
+        None when it is not set up."""
         super().__init__()
-        self.cm, self.database, self.assurance = cm, database, assurance
+        self.cm, self.database, self.assurance, self.riskmesh = cm, database, assurance, riskmesh
         self.projects: List[Any] = []
         self.setWindowTitle("ContractMesh")
         self.resize(1280, 800)
@@ -67,6 +69,7 @@ class MainWindow(QMainWindow):
         for name, make in PAGES:
             page = make(self.cm)
             page.assurance = self.assurance
+            page.riskmesh = self.riskmesh
             page.changed.connect(self.refresh)
             page.open_record.connect(self.open_record)
             self.pages.append(page)

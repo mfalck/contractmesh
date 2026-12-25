@@ -17,10 +17,10 @@ from test_import_requirements import BACKUP, book  # noqa: E402
 from contractmesh import adapters, cli, models  # noqa: E402
 from contractmesh import assurance as statuses  # noqa: E402
 from contractmesh import import_requirements as imp  # noqa: E402
-from contractmesh.gui import dialogs, i18n, pages, records, widgets  # noqa: E402
+from contractmesh.gui import dialogs, i18n, pages, records, risks, widgets  # noqa: E402
 from contractmesh.gui.app import MainWindow  # noqa: E402
 
-CONTRACTS, GAPS, PLAN, ATTENTION, IMPORT = 1, 2, 3, 4, 5
+CONTRACTS, GAPS, PLAN, ATTENTION, IMPORT, ANALYSIS = 1, 2, 3, 4, 5, 6
 
 
 @pytest.fixture
@@ -620,3 +620,134 @@ def test_every_page_opens_in_danish(window, cm, project, requirement, said):
     for i in range(window.nav.count()):
         window.nav.setCurrentRow(i)
     assert said == []
+
+
+# -- contract documents, risks in RiskMesh and analysis requests ---------------------------------------------
+
+RISK = {"app": "riskmesh", "type": "risk", "id": "risk-42", "label": "Loss of customer data"}
+
+
+def riskmesh(*names, available=True):
+    """RiskMesh with these risks, by name."""
+    mock = adapters.RiskMeshMock(available)
+    for n, name in enumerate(names):
+        mock.risks[f"risk-{n}"] = {"id": f"risk-{n}", "name": name}
+    return lambda: mock
+
+
+def offered(box):
+    return [box.itemText(i) for i in range(box.count())]
+
+
+def test_the_new_texts_have_danish_ones():
+    danish = i18n.load("da")
+    names = [*risks.ANALYSIS_STATE.values(), *records.DOCUMENT_KIND.values(), *(n for _, n in risks.FIGURE_NAMES),
+             risks.NOT_SET_UP, "Risk analysis"]
+    assert [n for n in names if n not in danish] == []
+
+
+def test_a_contract_gets_documents_and_their_versions(window, cm, project, said):
+    c = cm.create_contract("OUT-1", "K-1", "Operations")
+    page = window.pages[CONTRACTS]
+    window.nav.setCurrentRow(CONTRACTS)
+    page.table.choose(c.id)
+    assert page.document_button.isEnabled() and not page.version_button.isEnabled()
+    form = records.DocumentForm(page, cm, c)
+    assert fill(form) is None and "title" in said[-1]
+    d = fill(form, title_="Security requirements", number="Appendix 7")
+    assert (d.title, d.kind, d.number) == ("Security requirements", "APPENDIX", "Appendix 7")
+    window.refresh()
+    page.table.choose(c.id)
+    assert page.version_button.isEnabled() and "No version recorded yet" in page.text.toPlainText()
+    form = records.DocumentVersionForm(page, cm, c, page.documents)
+    assert offered(form.document) == ["Appendix 7 Security requirements"]
+    assert fill(form, label_="1.0", sha256="not a checksum") is None and "sha256" in said[-1]
+    v = fill(form, label_="1.0", issued="2026-03-01", location="dms://contracts/K-1/7", sha256="a" * 64)
+    assert v.issued.isoformat() == "2026-03-01" and v.document_id == d.id
+    window.refresh()
+    page.table.choose(c.id)
+    text = page.text.toPlainText()
+    assert "Appendix 7 Security requirements" in text and "1.0 · 2026-03-01 · dms://contracts/K-1/7" in text
+    assert "SHA-256 " + "a" * 64 in text
+
+
+def test_a_gap_is_linked_to_a_risk_chosen_by_name(window, cm, requirement, said):
+    gap = cm.create_gap("OUT-1", "GAP-1", "No restore test", "IMPLEMENTATION", requirement_id=requirement.id)
+    page = window.pages[GAPS]
+    page.riskmesh = riskmesh("Ransomware", "Loss of customer data")
+    window.nav.setCurrentRow(GAPS)
+    page.choose(gap.id)
+    assert page.buttons[2].text() == "Link to a risk…" and page.buttons[2].isEnabled()
+    form = risks.RiskLinkForm(page, cm, "OUT-1", page.riskmesh, gap=gap)
+    assert offered(form.risk.box) == ["Loss of customer data", "Ransomware"] and not hasattr(form.risk, "note")
+    link = fill(form, why="Lost files cannot be restored.")
+    assert link.risk == {"app": "riskmesh", "type": "risk", "id": "risk-1", "label": "Loss of customer data"}
+    assert link.gap_id == gap.id and link.rationale == "Lost files cannot be restored."
+    window.refresh()
+    page.choose(gap.id)
+    assert "Risks in RiskMesh\nLoss of customer data · Lost files cannot be restored." in page.text.toPlainText()
+
+    requirements = window.pages[0]
+    requirements.riskmesh = page.riskmesh
+    window.nav.setCurrentRow(0)
+    requirements.choose(requirement.id)
+    assert requirements.buttons[10].text() == "Link to a risk…" and requirements.buttons[10].isEnabled()
+    form = risks.RiskLinkForm(requirements, cm, "OUT-1", requirements.riskmesh, requirement=requirement)
+    form.risk.box.setCurrentIndex(form.risk.box.findText("Ransomware"))
+    assert fill(form).requirement_id == requirement.id
+    window.refresh()
+    requirements.choose(requirement.id)
+    assert "Risks\nRansomware" in requirements.text.toPlainText()
+
+
+def test_without_riskmesh_the_form_says_what_to_do(window, cm, requirement, said):
+    gap = cm.create_gap("OUT-1", "GAP-1", "No restore test", "IMPLEMENTATION")
+    for made, says in ((None, "CONTRACTMESH_RISKMESH_URL"),
+                       (riskmesh("Ransomware", available=False), "did not answer")):
+        form = risks.RiskLinkForm(window, cm, "OUT-1", made, gap=gap)
+        assert form.risk.box.count() == 0 and says in form.risk.note.text()
+        assert fill(form) is None and says in said[-1]
+    cm.link_risk(RISK, requirement_id=requirement.id)       # what is already linked here can still be chosen
+    form = risks.RiskLinkForm(window, cm, "OUT-1", None, gap=gap)
+    assert offered(form.risk.box) == ["Loss of customer data"]
+    assert fill(form).risk == RISK
+
+
+def test_an_analysis_is_asked_for_sent_and_answered(window, cm, requirement, said):
+    gap = cm.create_gap("OUT-1", "GAP-1", "No restore test", "IMPLEMENTATION")
+    made = riskmesh("Ransomware", "Loss of customer data")
+    page = window.pages[ANALYSIS]
+    page.riskmesh = made
+    window.nav.setCurrentRow(ANALYSIS)
+    assert window.nav.item(ANALYSIS).text() == "Risk analysis" and "No analysis requests yet." in page.count.text()
+    form = risks.AnalysisForm(page, cm, "OUT-1", made, [gap.id])
+    assert [form.risks.item(i).text() for i in range(form.risks.count())] == ["Loss of customer data", "Ransomware"]
+    assert fill(form, question="What does it cost?") is None and "risks" in said[-1]
+    widgets.tick(form.risks, "risk-1")
+    r = fill(form, question="What does it cost?")
+    assert [x["label"] for x in r.risks] == ["Loss of customer data"] and r.gap_ids == [gap.id]
+    window.refresh()
+    page.choose(r.id)
+    assert cells(page.table, 3) == ["Prepared"] and page.send_button.isEnabled() and not page.fetch_button.isEnabled()
+    page.send()
+    assert cm.analysis_requests("OUT-1")[0].state == "SENT" and page.fetch_button.isEnabled()
+    page.fetch()
+    assert cm.analysis_requests("OUT-1")[0].state == "ANSWERED"
+    text = page.text.toPlainText()
+    assert "Invented" in text and "Loss of customer data" in text and "Expected loss" in text
+    assert not page.send_button.isEnabled() and not page.fetch_button.isEnabled()
+
+
+def test_an_analysis_request_is_kept_when_riskmesh_is_not_there(window, cm, project, said):
+    r = cm.prepare_analysis("OUT-1", "How much?", risks=[RISK])
+    page = window.pages[ANALYSIS]
+    window.nav.setCurrentRow(ANALYSIS)
+    page.choose(r.id)
+    page.send()                                          # not set up: nothing is sent
+    assert "CONTRACTMESH_RISKMESH_URL" in said[-1] and cm.analysis_requests("OUT-1")[0].state == "PREPARED"
+    page.riskmesh = riskmesh(available=False)
+    page.send()
+    assert "kept to send again" in said[-1] and cm.analysis_requests("OUT-1")[0].state == "FAILED"
+    page.choose(r.id)
+    assert cells(page.table, 3) == ["Not sent"] and "switched off" in page.text.toPlainText()
+    assert page.send_button.isEnabled()

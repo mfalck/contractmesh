@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QSplitter, QVBo
 
 from ..models import Customer, Supplier
 from ..service import ContractMesh
-from . import dialogs
+from . import dialogs, risks
 from .base import Page, browser, heading, noted, wording
 from .i18n import tr
 from .widgets import (
@@ -165,6 +165,57 @@ class ContractForm(Form):
         return self.cm.update_contract(self.contract.id, **new) if new else self.contract
 
 
+DOCUMENT_KIND = {"MAIN": "Main contract", "APPENDIX": "Appendix", "AMENDMENT": "Amendment", "OTHER": "Other"}
+
+
+class DocumentForm(Form):
+    """A document of the contract: the main contract, an appendix or an amendment. Its text stays where it is kept."""
+
+    def __init__(self, parent: Optional[QWidget], cm: ContractMesh, contract: Any):
+        super().__init__(parent, tr("New document in {key}", key=contract.key), tr(
+            "The document itself stays in the approved system. Record each version of it with New document version."))
+        self.cm, self.contract = cm, contract
+        self.title_ = self.line(tr("Title"))
+        self.number = self.line(tr("Number"), None, tr("e.g. Appendix 7"))
+        self.kind = self.pick(tr("Kind"), DOCUMENT_KIND, "APPENDIX")
+
+    def save(self) -> Any:
+        title = words_of(self.title_)
+        if not title:
+            raise ValueError(tr("A document needs a title."))
+        return self.cm.add_document(self.contract.id, title, self.kind.currentData(), words_of(self.number))
+
+
+class DocumentVersionForm(Form):
+    """A version of one of the contract's documents: what it is called, when it was issued and where it is kept."""
+
+    def __init__(self, parent: Optional[QWidget], cm: ContractMesh, contract: Any, documents: List[Dict[str, Any]]):
+        super().__init__(parent, tr("New version of a document in {key}", key=contract.key), tr(
+            "A requirement can refer to the version it was read from. The checksum shows later that the file is the "
+            "same."))
+        self.cm = cm
+        self.document = QComboBox()
+        for d in documents:
+            doc = d["document"]
+            self.document.addItem(" ".join(x for x in (doc.number, doc.title) if x), doc.id)
+        self.form.addRow(tr("Document"), self.document)
+        self.label_ = self.line(tr("Version"), None, tr("e.g. 1.0, or signed 2026-03-01"))
+        self.issued = self.line(tr("Issued"), None, tr("a date, e.g. 2026-03-31"))
+        self.location = self.line(tr("Where it is kept"), None, tr("e.g. the address in the document system"))
+        self.sha256 = self.line(tr("SHA-256 checksum"), None, tr("64 hexadecimal digits, if you have it"))
+        self.notes = self.words(tr("Notes"), None, height=50)
+
+    def save(self) -> Any:
+        if self.document.currentData() is None:
+            raise ValueError(tr("Add a document first."))
+        version = words_of(self.label_)
+        if not version:
+            raise ValueError(tr("A version needs a name."))
+        return self.cm.add_document_version(
+            self.document.currentData(), version, issued=day_of(self.issued, tr("Issued")),
+            location=words_of(self.location), sha256=words_of(self.sha256), notes=words_of(self.notes))
+
+
 class ContractsPage(Page):
     def __init__(self, cm: ContractMesh):
         super().__init__(cm, tr("Contracts"), tr(
@@ -180,7 +231,11 @@ class ContractsPage(Page):
                             tr("Expires")])
         self.text = browser()
         self.edit_button = button(tr("Edit…"), self.edit)
-        self.body.addWidget(split(self.table, side_with(self.text, [[self.edit_button]])), 1)
+        self.document_button = button(tr("Add document…"), self.add_document)
+        self.version_button = button(tr("New document version…"), self.add_version)
+        self.documents: List[Dict[str, Any]] = []
+        self.body.addWidget(split(self.table, side_with(self.text, [
+            [self.edit_button], [self.document_button, self.version_button]])), 1)
         self.count = label("", "muted")
         self.body.addWidget(self.count)
         self.table.itemSelectionChanged.connect(self.show_chosen)
@@ -207,13 +262,17 @@ class ContractsPage(Page):
 
     def show_chosen(self) -> None:
         c = self.chosen()
-        self.edit_button.setEnabled(c is not None)
+        self.documents = []
+        for b in (self.edit_button, self.document_button, self.version_button):
+            b.setEnabled(c is not None)
         if c is None:
             self.text.setHtml(noted(tr("Choose a contract to read it.")))
             return
         ok, found = guarded(self, lambda: (self.cm.documents(c.id), [
             r for r in self.cm.requirements(self.project.id) if r["requirement"].contract_id == c.id]))
         documents, requirements = found if ok else ([], [])
+        self.documents = documents
+        self.version_button.setEnabled(bool(documents))
         out = [f'<p style="font-size:12pt; font-weight:600; margin:0">{html.escape(f"{c.key} {c.name}")}</p>',
                listing([(tr("Status"), tr(CONTRACT_STATUS[c.status])), (tr("With"), self.names.get(party_of(c) or "")),
                         (tr("The parties' number"), c.identifier), (tr("In force from"), c.effective_date),
@@ -222,8 +281,13 @@ class ContractsPage(Page):
             out.append(wording(c.description))
         for d in documents:
             out.append(heading(" ".join(x for x in (d["document"].number, d["document"].title) if x)))
+            out.append(noted(tr(DOCUMENT_KIND[d["document"].kind])))
             for v in d["versions"]:
-                out.append(noted(" · ".join(str(x) for x in (v.label, v.issued, v.location) if x)))
+                out.append(wording(" · ".join(str(x) for x in (v.label, v.issued, v.location) if x)))
+                if v.sha256:
+                    out.append(noted(tr("SHA-256 {sum}", sum=v.sha256)))
+            if not d["versions"]:
+                out.append(noted(tr("No version recorded yet")))
         out.append(heading(tr("Requirements")))
         out.append(noted(tr("{n} requirements", n=len(requirements)) if requirements else tr("None yet")))
         self.text.setHtml("".join(out))
@@ -237,6 +301,17 @@ class ContractsPage(Page):
         c = self.chosen()
         if c is not None:
             self.ask(ContractForm(self, self.cm, self.project.id, c))
+
+    def add_document(self) -> None:
+        c = self.chosen()
+        if c is not None and self.ask(DocumentForm(self, self.cm, c)) is not None:
+            self.table.choose(c.id)
+
+    def add_version(self) -> None:
+        c = self.chosen()
+        if c is not None and self.documents and \
+                self.ask(DocumentVersionForm(self, self.cm, c, self.documents)) is not None:
+            self.table.choose(c.id)
 
 
 # -- gaps -----------------------------------------------------------------------------------------------------
@@ -310,6 +385,7 @@ class GapsPage(Page):
         self.rows: List[Any] = []
         self.requirements: Dict[str, Any] = {}
         self.activities: List[Dict[str, Any]] = []
+        self.risk_links: List[Any] = []
         self.state = choice(GAP_STATE, everything=tr("Not closed"))
         self.state.insertItem(1, tr("Any state"), "*")
         self.new = button(tr("New gap"), self.add, primary=True)
@@ -321,7 +397,8 @@ class GapsPage(Page):
         self.table = Table([tr("Number"), tr("Description"), tr("Kind"), tr("Severity"), tr("State"),
                             tr("Target date"), tr("Owner")])
         self.text = browser()
-        self.buttons = [button(tr("Edit…"), self.edit), button(tr("Move on…"), self.move_on)]
+        self.buttons = [button(tr("Edit…"), self.edit), button(tr("Move on…"), self.move_on),
+                        button(tr("Link to a risk…"), self.link_risk)]
         self.body.addWidget(split(self.table, side_with(self.text, [self.buttons])), 1)
         self.count = label("", "muted")
         self.body.addWidget(self.count)
@@ -331,12 +408,14 @@ class GapsPage(Page):
     def refresh(self) -> None:
         self.rows = []
         if self.project is not None:
-            ok, found = guarded(self, lambda: (self.cm.gaps(self.project.id), self.cm.requirements(self.project.id),
-                                               self.cm.activities(self.project.id)))
+            p = self.project.id
+            ok, found = guarded(self, lambda: (self.cm.gaps(p), self.cm.requirements(p), self.cm.activities(p),
+                                               self.cm.risk_links(p)))
             if ok:
                 self.rows = found[0]
                 self.requirements = {r["requirement"].id: r["requirement"] for r in found[1]}
                 self.activities = found[2]
+                self.risk_links = found[3]
         self.show_rows()
 
     def show_rows(self, *_: Any) -> None:
@@ -386,6 +465,11 @@ class GapsPage(Page):
                 out += [heading(title), wording(text)]
         if g.closure_evidence_ids:
             out += [heading(tr("Evidence")), *(wording(evidence.get(e, e)) for e in g.closure_evidence_ids)]
+        linked = [x for x in self.risk_links if x.gap_id == g.id]
+        if linked:
+            out += [heading(tr("Risks in RiskMesh")),
+                    *(wording(" · ".join(x for x in (risks.risk_name(link.risk), link.rationale) if x))
+                      for link in linked)]
         doing = [a["activity"] for a in self.activities if g.id in (a["activity"].gap_ids or [])]
         if doing:
             out += [heading(tr("Activities")),
@@ -406,6 +490,11 @@ class GapsPage(Page):
         g = self.chosen()
         if g is not None:
             self.ask(GapStateForm(self, self.cm, g))
+
+    def link_risk(self) -> None:
+        g = self.chosen()
+        if g is not None and self.ask(risks.RiskLinkForm(self, self.cm, self.project.id, self.riskmesh, gap=g)):
+            self.choose(g.id)
 
 
 # -- the plan: milestones and activities ----------------------------------------------------------------------
