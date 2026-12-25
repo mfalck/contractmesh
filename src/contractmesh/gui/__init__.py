@@ -15,8 +15,9 @@ def run(cm: ContractMesh, database: str, language: Optional[str] = None) -> int:
     i18n.set_language(language or i18n.stored_language())
     app: Any = QApplication.instance() or QApplication(sys.argv[:1])
     theme.apply(app)
-    from ..cli import assurancemesh_adapter
+    from ..cli import assurancemesh_adapter, riskmesh_adapter
     assurance = assurancemesh_adapter if os.environ.get("CONTRACTMESH_ASSURANCEMESH_URL") else None
-    window = MainWindow(cm, database, assurance)
+    riskmesh = riskmesh_adapter if os.environ.get("CONTRACTMESH_RISKMESH_URL") else None
+    window = MainWindow(cm, database, assurance, riskmesh)
     window.show()
     return int(app.exec())

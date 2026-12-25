@@ -19,6 +19,7 @@ class Page(QWidget):
         self.cm = cm
         self.project: Any = None
         self.assurance: Optional[Callable[[], Any]] = None     # gives AssuranceMesh's adapter; None: not set up
+        self.riskmesh: Optional[Callable[[], Any]] = None      # gives RiskMesh's adapter; None: not set up
         self.body = QVBoxLayout(self)
         self.body.setContentsMargins(20, 16, 20, 16)
         self.body.setSpacing(10)

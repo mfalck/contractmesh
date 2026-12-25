@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
 
 from .. import import_requirements as imp
 from ..service import ContractMesh
-from . import dialogs, records
+from . import dialogs, records, risks
 from .base import Page, browser, heading, noted, wording
 from .i18n import tr, tr_message
 from .widgets import (
@@ -74,7 +74,8 @@ class RequirementsPage(Page):
             (tr("New wording…"), self.revise), (tr("Edit…"), self.edit))]
         self.buttons += [button(name, slot) for name, slot in (
             (tr("Map to a control…"), self.map), (tr("End a mapping…"), self.unmap), (tr("New gap…"), self.new_gap),
-            (tr("Link to a requirement…"), self.link), (tr("Remove a link…"), self.unlink))]
+            (tr("Link to a requirement…"), self.link), (tr("Remove a link…"), self.unlink),
+            (tr("Link to a risk…"), self.link_risk))]
         self.answer = button(tr("Answer question…"), self.answer_question)
         side = QWidget()
         column = QVBoxLayout(side)
@@ -257,6 +258,12 @@ class RequirementsPage(Page):
     def note(self) -> None:
         if self.shown:
             self.ask(dialogs.NoteForm(self, self.cm, self.shown["requirement"]))
+
+    def link_risk(self) -> None:
+        if self.shown:
+            r = self.shown["requirement"]
+            if self.ask(risks.RiskLinkForm(self, self.cm, self.project.id, self.riskmesh, requirement=r)):
+                self.choose(r.id)
 
     def map(self) -> None:
         if self.shown:
@@ -621,7 +628,8 @@ class ImportPage(Page):
 
 PAGES: Tuple[Tuple[str, Callable[[ContractMesh], Page]], ...] = (
     ("Requirements", RequirementsPage), ("Contracts", records.ContractsPage), ("Gaps", records.GapsPage),
-    ("Plan", records.PlanPage), ("Needs attention", AttentionPage), ("From Excel", ImportPage))
+    ("Plan", records.PlanPage), ("Needs attention", AttentionPage), ("From Excel", ImportPage),
+    ("Risk analysis", risks.AnalysisPage))
 
 # where a record is opened: the page's place in PAGES
 OPENS = {"requirement": 0, "contract": 1, "gap": 2, "milestone": 3, "activity": 3}

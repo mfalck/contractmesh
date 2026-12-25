@@ -4,6 +4,11 @@
 
 ### Added
 
+- The desktop program records what was only recorded over the API: a contract's documents and their versions
+  (*Add document…*, *New document version…* on Contracts), links from a gap or requirement to a risk in RiskMesh
+  (*Link to a risk…*), and analysis requests, sent to RiskMesh and answered, on the new *Risk analysis* page. A risk is
+  chosen by its name from RiskMesh's list; when RiskMesh is not set up or does not answer, the form says what to do
+  and offers the risks already linked here. The RiskMesh adapter reads that list from `GET /api/risks`.
 - The desktop program records contracts, gaps, milestones and activities, maps a requirement to a control and ends
   the mapping, and keeps a project's holidays. A control is chosen by its number and title from AssuranceMesh's list,
   and that is kept as its name; when AssuranceMesh is not set up or does not answer, the form says what to do. Gaps are moved on and closed with evidence, and activities are verified

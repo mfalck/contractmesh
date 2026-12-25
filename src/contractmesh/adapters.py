@@ -11,6 +11,7 @@ RiskMesh, as it is today (verified against RiskMesh 1.1):
                                  per risk mean, p50, p90, p95, p99 and tvar99
   GET  /api/runs/{run_id}        the stored result of a run, the same shape
   GET  /api/risks/{risk_id}      a risk
+  GET  /api/risks                the risks, to choose one by its name
 """
 
 import datetime as dt
@@ -109,6 +110,11 @@ class RiskMeshMock:
             raise Unavailable("RiskMesh (mock) is switched off.")
         return self.risks.get(risk_id)
 
+    def list_risks(self) -> List[Dict[str, Any]]:
+        if not self.available:
+            raise Unavailable("RiskMesh (mock) is switched off.")
+        return [{"id": i, "name": r.get("name")} for i, r in self.risks.items()]
+
 
 class RiskMeshHttp:
     """RiskMesh over its API, with a service user's token (role viewer is enough)."""
@@ -154,6 +160,13 @@ class RiskMeshHttp:
         if found is None:
             return None
         return {k: found.get(k) for k in ("id", "name", "category", "status", "owner_id", "business_unit_id")}
+
+    def list_risks(self) -> List[Dict[str, Any]]:
+        """The risks by id and name, to choose from."""
+        found = _get(self.client, "/api/risks", correlation_id=self.correlation_id)
+        if not isinstance(found, list):
+            raise Unavailable("RiskMesh did not answer with a list of risks.")
+        return [{"id": str(r["id"]), "name": r.get("name")} for r in found if isinstance(r, dict) and r.get("id")]
 
 
 class AssuranceMeshMock:

@@ -910,6 +910,15 @@ class ContractMesh:
             return self._new(s, RiskLink(risk=ref(risk, "The risk", "riskmesh"), gap_id=gap_id,
                                          requirement_id=requirement_id, rationale=rationale))
 
+    def risk_links(self, project: str) -> List[RiskLink]:
+        """The links from the project's gaps and requirements to risks in RiskMesh."""
+        with self.read() as s:
+            p = self._project(s, project)
+            gaps = set(s.scalars(select(Gap.id).where(Gap.project_id == p.id)))
+            ours = set(s.scalars(select(Requirement.id).where(Requirement.project_id == p.id)))
+            return [x for x in s.scalars(select(RiskLink).order_by(RiskLink.created_at))
+                    if x.gap_id in gaps or x.requirement_id in ours]
+
     # -- milestones and activities ---------------------------------------------------------------------------
 
     def create_milestone(self, project: str, key: str, name: str, **fields: Any) -> Milestone:
