@@ -57,8 +57,8 @@ py -m pip install -e ".[gui]"
 py -m contractmesh.cli gui
 ```
 
-The first line is run once, in this folder. The program is in Danish or English (`--language da`), and opens the same
-database as the command line; its address is shown at the bottom left.
+The first line is run once, in this folder. The program is in English, or in Danish when you choose it at the bottom
+left (or `--language da`), and opens the same database as the command line; its address is shown at the bottom left.
 
 - **Requirements:** search and filter, read the wording with its history, and record whether it applies, your conclusion,
   notes and questions, and a new wording. A conclusion that something is met must rest on evidence you tick.
