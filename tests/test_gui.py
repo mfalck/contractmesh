@@ -833,3 +833,11 @@ def test_an_analysis_request_is_kept_when_riskmesh_is_not_there(window, cm, proj
     page.choose(r.id)
     assert cells(page.table, 3) == ["Not sent"] and "switched off" in page.text.toPlainText()
     assert page.send_button.isEnabled()
+
+
+def test_the_program_is_in_english_until_another_language_is_chosen(monkeypatch):
+    stored = {}
+    monkeypatch.setattr(i18n, "_settings", lambda: type("S", (), {"value": staticmethod(stored.get)}))
+    assert i18n.stored_language() == "en"
+    stored["language"] = "da"
+    assert i18n.stored_language() == "da"

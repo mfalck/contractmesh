@@ -30,6 +30,8 @@
 
 ### Changed
 
+- The desktop program starts in English until another language is chosen, as RiskMesh does; before, it followed the
+  computer's language. A language that was chosen is kept.
 - Single sign-on is CoreMesh 0.2's `coremesh.sso` instead of ContractMesh's own copy; settings, routes and session
   tokens are as before. CoreMesh is now `coremesh[sql,http,oidc,sso]` 0.2.0.
 

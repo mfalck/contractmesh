@@ -79,7 +79,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("info", help="where the database is, and the other programs")
 
     gui = sub.add_parser("gui", help="the desktop program (needs the gui extra)")
-    gui.add_argument("--language", choices=("da", "en"), help="default: the one chosen last, or the computer's")
+    gui.add_argument("--language", choices=("da", "en"), help="default: the one chosen last, or English")
 
     serve = sub.add_parser("serve", help="run the API")
     serve.add_argument("--host", default="127.0.0.1")
