@@ -335,7 +335,8 @@ def _run(args: argparse.Namespace) -> int:
         return 0
     if args.command == "verify-audit":
         result = cm.verify_audit()
-        print("The audit log is intact." if result["ok"] else "The audit log has been changed:")
+        print("The audit log is intact, and the records are as it says." if result["ok"]
+              else "The audit log or the records have been changed:")
         for error in result.get("errors", []):
             print(f"  {error}")
         return 0 if result["ok"] else 2

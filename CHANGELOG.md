@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Corrected
+
+- `verify-audit`, and the check of a backup, also compare the records with the log, so that one changed, added or removed
+  in the database itself shows. Of a project that was deleted whole, the log says how many records went with it, not which.
+
 ### Added
 
 - An activity says who did it, and someone else must verify it: the name that did it is refused, and with a login the

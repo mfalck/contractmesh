@@ -1,12 +1,13 @@
 """Backup and restore, and a project's data exported whole and deleted."""
 
 import json
+import re
 import sqlite3
 
 import pytest
 from conftest import CONTROL, RISK
 from coremesh.errors import AuthenticationError, ConflictError, PermissionDenied, ValidationError
-from sqlalchemy import select
+from sqlalchemy import delete, select, text
 
 from contractmesh import cli, db, models, project_data
 from contractmesh.service import ContractMesh
@@ -63,6 +64,27 @@ def test_an_export_holds_every_record_of_the_project_and_only_its(cm):
     assert "TWO" not in json.dumps(out) and "Secret wording." in json.dumps(out)
 
 
+@pytest.mark.parametrize("sql, said", [
+    ("UPDATE requirement_versions SET text = 'Milder.'",
+     "RequirementVersion .* not in the log: text"),
+    ("UPDATE compliance_assessments SET conclusion = 'NON_COMPLIANT', updated_at = '2030-01-01'",
+     "not in the log: conclusion"),
+    ("UPDATE requirements SET parent_id = NULL", "not in the log: parent_id"),
+    ("DELETE FROM mappings", "Mapping .* is gone from the database"),
+])
+def test_a_record_changed_past_the_program_shows(tmp_path, sql, said):
+    cm = service(tmp_path / "cm.db")
+    fill(cm, "ONE")
+    cm.backup(str(tmp_path / "before.db"))
+    assert cm.verify_audit()["ok"]
+    with cm.sessions.kw["bind"].begin() as c:
+        c.execute(text(sql))
+    result = cm.verify_audit()
+    assert not result["ok"] and re.search(said, result["errors"][0])
+    with pytest.raises(ValidationError, match="have been changed"):
+        cm.backup(str(tmp_path / "after.db"))
+
+
 def test_every_table_is_the_projects_or_is_known_not_to_be():
     mine = {cls.__tablename__ for cls, _ in project_data.owned("x")}
     shared = {"suppliers", "customers", "services", "agreements", "control_snapshots", "api_tokens", "sso_sessions",
@@ -86,6 +108,9 @@ def test_deleting_a_project_takes_all_of_it_and_nothing_else(cm):
     last = [e for e in cm.audit_log(entity_type="Project") if e["action"] == "DELETE"][-1]
     assert last["reason"] == "Contract ended" and last["changes"]["records"]["requirements"] == 2
     assert cm.verify_audit()["ok"]
+    with cm.sessions.kw["bind"].begin() as c:                    # one more than the log says went with the project
+        c.execute(delete(models.Mapping))
+    assert not (found := cm.verify_audit())["ok"] and "Mapping records are gone" in found["errors"][0]
 
 
 def test_a_project_others_rest_on_is_not_deleted(cm):
