@@ -28,6 +28,7 @@ from . import dialogs, records, risks
 from .base import Page, browser, heading, noted, wording
 from .evidence import EvidencePage
 from .i18n import tr, tr_message
+from .parties import PartiesPage
 from .widgets import (
     APPLICABILITY,
     COLOUR,
@@ -644,7 +645,7 @@ class ImportPage(Page):
 PAGES: Tuple[Tuple[str, Callable[[ContractMesh], Page]], ...] = (
     ("Requirements", RequirementsPage), ("Contracts", records.ContractsPage), ("Gaps", records.GapsPage),
     ("Plan", records.PlanPage), ("Needs attention", AttentionPage), ("From Excel", ImportPage),
-    ("Risk analysis", risks.AnalysisPage), ("Evidence", EvidencePage))
+    ("Risk analysis", risks.AnalysisPage), ("Evidence", EvidencePage), ("Suppliers and customers", PartiesPage))
 
 # where a record is opened: the page's place in PAGES
 OPENS = {"requirement": 0, "contract": 1, "gap": 2, "milestone": 3, "activity": 3}

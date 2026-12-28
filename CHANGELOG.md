@@ -4,11 +4,19 @@
 
 ### Corrected
 
+- A new high or critical finding on a control flags the requirements that rest on it, also when another finding was closed
+  so that the number is the same, and so does one that became more severe. *Needs attention* names the open high and
+  critical findings. An AssuranceMesh from before it named them is compared by how many there are.
+- A supplier's or customer's LEI is checked when it is recorded: RiskMesh refuses a wrong one, and then read nothing. A
+  supplier with details of an exit plan has an exit plan, its last test is not in the future, and its contract does not
+  end before it starts.
 - `verify-audit`, and the check of a backup, also compare the records with the log, so that one changed, added or removed
   in the database itself shows. Of a project that was deleted whole, the log says how many records went with it, not which.
 
 ### Added
 
+- Suppliers with their exit plans, services, customers and agreements are kept in the desktop program, on the page
+  *Suppliers and customers*. Before, they could only be recorded over the API or moved from RiskMesh.
 - An activity says who did it, and someone else must verify it: the name that did it is refused, and with a login the
   account that marked it done. **Applications that verify activities over the API must name someone else in `verified_by`
   than who did it** (`done_by` with the state; the owner, when it is not given). Each verification is kept with the version
