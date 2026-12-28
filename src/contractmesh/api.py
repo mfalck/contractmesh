@@ -467,7 +467,15 @@ def _party_routes(v1: APIRouter, cm: ContractMesh, path: str, cls: Any) -> None:
                 since = dt.datetime.fromisoformat(changed_since.replace("Z", "+00:00"))
             except ValueError:
                 raise ValidationError("changed_since must be an ISO time, e.g. 2026-12-21T09:00:00Z.") from None
-        return as_dict(cm.parties(cls, since))
+        out = as_dict(cm.parties(cls, since))
+        if path in ("suppliers", "agreements"):         # what the contracts themselves say, for who reads only this
+            dates = as_dict(cm.contract_dates())
+            for x in out:
+                if path == "suppliers":
+                    x["contracts_until"] = dates["suppliers"].get(x["id"])
+                else:
+                    x["contract"] = dates["contracts"].get(x["contract_id"])
+        return out
 
     @needs("viewer")
     def get_one(entity_id: str) -> Any:

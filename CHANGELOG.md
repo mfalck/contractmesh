@@ -4,6 +4,15 @@
 
 ### Corrected
 
+- A requirement is flagged when one it depends on or refines gets a new wording, and when the document it comes from gets a
+  new version. *Needs attention* lists the requirements that are still from an earlier version.
+- What a control's conclusion rests on is read from AssuranceMesh: a failed test, evidence that is not reviewed, not
+  sufficient or expired, a place not assessed, and a period without proof. New weaknesses flag the requirements.
+- Two different end dates, on a supplier and in its contract, are pointed out. RiskMesh reads the one in the contract
+  (`contracts_until` on a supplier, `contract` on an agreement).
+- The list of requirements has the day it was made, the day of the conclusion, a newer version of the source and what the
+  controls lack.
+
 - A new high or critical finding on a control flags the requirements that rest on it, also when another finding was closed
   so that the number is the same, and so does one that became more severe. *Needs attention* names the open high and
   critical findings. An AssuranceMesh from before it named them is compared by how many there are.
@@ -42,6 +51,8 @@
 - `docs/security.md` says how to put a proxy with TLS in front of `serve`, and why that rather than TLS in `serve`.
 
 ### Changed
+
+- The desktop program opens on *Needs attention*.
 
 - The desktop program starts in English until another language is chosen, as RiskMesh does; before, it followed the
   computer's language. A language that was chosen is kept.
