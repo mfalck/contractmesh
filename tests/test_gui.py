@@ -18,10 +18,10 @@ from test_import_requirements import BACKUP, book  # noqa: E402
 from contractmesh import adapters, cli, models  # noqa: E402
 from contractmesh import assurance as statuses  # noqa: E402
 from contractmesh import import_requirements as imp  # noqa: E402
-from contractmesh.gui import dialogs, evidence, i18n, pages, records, risks, widgets  # noqa: E402
+from contractmesh.gui import dialogs, evidence, i18n, pages, parties, records, risks, widgets  # noqa: E402
 from contractmesh.gui.app import MainWindow  # noqa: E402
 
-CONTRACTS, GAPS, PLAN, ATTENTION, IMPORT, ANALYSIS, EVIDENCE = 1, 2, 3, 4, 5, 6, 7
+CONTRACTS, GAPS, PLAN, ATTENTION, IMPORT, ANALYSIS, EVIDENCE, PARTIES = 1, 2, 3, 4, 5, 6, 7, 8
 
 
 @pytest.fixture
@@ -80,6 +80,9 @@ def test_every_text_in_the_code_has_a_danish_one_with_the_same_values():
                   widgets.LINK, widgets.LINK_BACK):
         used |= set(names.values())
     used |= set(evidence.CORRECTED.values()) | {name for name, _ in pages.PAGES} | {x[1] for x in pages.ATTENTION}
+    used |= {t for spec in parties.FIELDS.values() for _, title, _, hint in spec for t in (title, hint) if t}
+    used |= {*parties.KINDS, *parties.NEW.values(), *parties.TIER.values(), *parties.CRITICALITY.values(),
+             *parties.REGULATION.values()}
     assert sorted(used - set(danish)) == []
 
     def values(text):
@@ -364,14 +367,16 @@ def test_without_a_project_nothing_can_be_done_until_one_is_made(app, cm, said, 
     w = MainWindow(cm)
     for i, p in enumerate(w.pages):
         w.nav.setCurrentRow(i)
-        assert not p.isEnabled()
+        assert p.isEnabled() is (i == PARTIES)          # suppliers and customers belong to no project
 
     def make(form):
         fill(form, key="NEW", name="New", commencement="1.2.2026")
         return True
     monkeypatch.setattr(dialogs.ProjectForm, "exec", make)
     w.add_project()
-    assert w.project().key == "NEW" and w.pages[w.stack.currentIndex()].isEnabled() and said == []
+    assert w.project().key == "NEW" and w.pages[ANALYSIS].isEnabled() is False and said == []
+    w.nav.setCurrentRow(ANALYSIS)
+    assert w.pages[ANALYSIS].isEnabled()
 
 
 def test_the_command_opens_the_window(app, cm, project, said, tmp_path, monkeypatch):
@@ -552,17 +557,20 @@ def test_what_changed_about_an_objective_is_said_in_danish():
 def test_why_something_must_be_looked_at_is_said_in_danish():
     i18n.set_language("da")
     old = {"state": "ACTIVE", "version": 1, "in_place": "PLANNED", "implementations": {}, "open_findings": 0,
+           "severe_findings": {"2": {"key": "F-2", "severity": "HIGH"}},
            "dimensions": {d: assessed("EFFECTIVE", "a", failed_tests_since=0, overdue_review=False,
                                       on_current_version=True) for d in statuses.DIMENSIONS}}
     new = {"state": "RETIRED", "version": 2, "in_place": "IMPLEMENTED", "implementations": {"x": 1}, "open_findings": 1,
+           "severe_findings": {"1": {"key": "F-1", "severity": "HIGH"}, "2": {"key": "F-2", "severity": "CRITICAL"}},
            "dimensions": {d: assessed("PARTIALLY_EFFECTIVE", "b", failed_tests_since=1, overdue_review=True,
                                       on_current_version=False) for d in statuses.DIMENSIONS}}
     reasons = [*statuses.changes(old, new), *statuses.attention(new), "it is no longer in AssuranceMesh",
                "it is in AssuranceMesh again", "it was changed on 2026-03-01, after this was recorded"]
-    assert len(reasons) == 30
+    assert len(reasons) == 34
     for r in reasons:
         assert i18n.tr_message(r) != r
-        assert not any(w in i18n.tr_message(r) for w in ("EFFECTIVE", "RETIRED", "assessed", " was ", "effectiveness"))
+        assert not any(w in i18n.tr_message(r) for w in ("EFFECTIVE", "RETIRED", "assessed", " was ", "HIGH", "finding",
+                                                          "effectiveness"))
     both = "The control changed: a test of design failed after it was assessed; open findings: 1 (was 0)"
     assert i18n.tr_message(f"{both}; {both}") == "; ".join(2 * [
         "Kontrollen er ændret: en test af design er ikke bestået, efter at den blev vurderet; åbne fund: 1 (før 0)"])
@@ -841,3 +849,116 @@ def test_the_program_is_in_english_until_another_language_is_chosen(monkeypatch)
     assert i18n.stored_language() == "en"
     stored["language"] = "da"
     assert i18n.stored_language() == "da"
+
+
+# -- suppliers, services, customers and agreements ------------------------------------------------------------
+
+LEI = "5493001KJTIIGC8Y1R12"
+
+
+def party_form(page, record=None):
+    return parties.PartyForm(page, page.cm, page.cls, record)
+
+
+def put(form, **values):
+    """Writes in the form's fields by the name of what they hold, and saves."""
+    for name, value in values.items():
+        field = form.inputs[name]
+        if isinstance(field, QtWidgets.QCheckBox):
+            field.setChecked(value)
+        elif isinstance(field, QtWidgets.QListWidget):
+            for i in range(field.count()):
+                field.item(i).setCheckState(Qt.CheckState.Checked if field.item(i).data(Qt.ItemDataRole.UserRole)
+                                            in value else Qt.CheckState.Unchecked)
+        else:
+            fill_one(field, value)
+    form.result_value = None
+    form.accept()
+    return form.result_value
+
+
+def refused(said):
+    return said.pop().removeprefix("<p>").removesuffix("</p>")
+
+
+def fill_one(field, value):
+    if hasattr(field, "setPlainText"):
+        field.setPlainText(value)
+    elif hasattr(field, "setCurrentIndex"):
+        field.setCurrentIndex(field.findData(value))
+    else:
+        field.setText(value)
+
+
+def test_a_supplier_and_its_exit_plan_are_kept_in_the_desktop_program(window, cm, said, monkeypatch):
+    window.nav.setCurrentRow(PARTIES)
+    page = window.pages[PARTIES]
+    sub = cm.create_party(models.Supplier, name="Data centre (invented)")
+    form = party_form(page)
+    assert put(form) is None and refused(said) == "Give it a name."
+    s = put(form, name="Hosting (invented)", tier="CRITICAL", lei=LEI.lower(), data_locations="DK, SE",
+            subcontractor_ids=[sub.id], next_review="1.2.2026", exit_weeks="26", exit_cost="1250000",
+            exit_alternative="In-house", notes="<b>Not bold</b>")
+    assert (s.lei, s.data_locations, s.subcontractor_ids, s.next_review) == (
+        LEI, ["DK", "SE"], [sub.id], dt.date(2026, 2, 1))
+    assert s.exit_plan is True and s.exit_cost == 1250000                   # its details say that there is a plan
+    page.refresh()
+    page.choose(s.id)
+    text = page.text.toPlainText()
+    for shown_there in ("Data centre (invented)", "In-house", "1,250,000", "<b>Not bold</b>"):
+        assert shown_there in text
+    monkeypatch.setattr(parties.PartyForm, "exec", lambda f: put(f, exit_tested="2026-03-01") is not None)
+    page.edit()
+    assert page.chosen().exit_tested == dt.date(2026, 3, 1) and said == []
+    log = [e for e in cm.audit_log(entity_type="Supplier") if e["action"] == "UPDATE"]
+    assert list(log[0]["changes"]) == ["exit_tested"]                        # only what was changed
+    form = party_form(page, s)
+    for values, expected in (({"lei": LEI[:-1] + "3"}, "not a valid LEI"), ({"exit_cost": "1.250"}, "separators"),
+                             ({"exit_cost": "x"}, "separators"), ({"exit_tested": "2099-01-01"}, "in the future"),
+                             ({"contract_start": "2026-02-01", "contract_end": "2026-01-01"}, "before it starts")):
+        assert put(party_form(page, s), **values) is None and expected in said.pop()
+    assert form.inputs["exit_cost"].text() == "1250000" and form.inputs["subcontractor_ids"].count() == 1
+
+
+def test_what_is_agreed_with_a_customer_and_what_is_still_used(window, cm, project, said, monkeypatch):
+    window.nav.setCurrentRow(PARTIES)
+    page = window.pages[PARTIES]
+    supplier = cm.create_party(models.Supplier, name="Hosting (invented)")
+    made = {}
+    for kind, values in (("Services", {"name": "Portal", "supplier_ids": [supplier.id], "rto_hours": "2,5"}),
+                         ("Customers", {"name": "Bank (invented)", "regulations": ["DORA"],
+                                        "critical_function": True})):
+        page.kind.setCurrentIndex(page.kind.findData(kind))
+        made[kind] = put(party_form(page), **values)
+    assert made["Services"].rto_hours == 2.5 and made["Customers"].regulations == ["DORA"]
+    page.kind.setCurrentIndex(page.kind.findData("Agreements with customers"))
+    assert put(party_form(page), contract_value="5000000") is None and refused(said) == "Choose the customer."
+    a = put(party_form(page), customer_id=made["Customers"].id, service_ids=[made["Services"].id],
+            notification_hours="4", audit_rights=True)
+    page.refresh()
+    page.choose(a.id)
+    assert cells(page.table, 0) == ["Bank (invented)"] and cells(page.table, 2) == ["Portal"]
+    assert "They may audit us" in page.text.toPlainText()
+    monkeypatch.setattr(parties.DeleteForm, "exec", lambda f: fill(f, reason="Entered twice") is not None)
+    page.kind.setCurrentIndex(page.kind.findData("Suppliers"))
+    page.choose(supplier.id)
+    page.delete()
+    assert refused(said) == "Still used by: Portal." and cells(page.table, 0) == ["Hosting (invented)"]
+    cm.update_party(models.Service, made["Services"].id, supplier_ids=[])
+    page.delete()
+    assert cells(page.table, 0) == [] and "Entered twice" in [
+        e["reason"] for e in cm.audit_log(entity_type="Supplier") if e["action"] == "DELETE"]
+
+
+def test_parties_need_no_project_and_say_it_in_danish(app, cm, said):
+    w = MainWindow(cm, "here.db")
+    page = w.pages[PARTIES]
+    w.nav.setCurrentRow(PARTIES)
+    assert page.isEnabled() and page.new.isEnabled()
+    i18n.set_language("da")
+    for message in ("Still used by: Portal.", "'X' is not a valid LEI (20 characters with check digits).",
+                    "The exit plan cannot have been tested in the future.", "The contract ends before it starts.",
+                    "A supplier cannot be its own subcontractor.", "An agreement needs a customer."):
+        assert i18n.tr_message(message) != message
+    assert parties.shown(1250000) == "1.250.000" and parties.shown(2.5) == "2,5"
+    w.deleteLater()

@@ -71,6 +71,40 @@ def test_what_counts_as_a_change(cm, compliant, mesh, change, said):
     assert said in cm.sync_controls(mesh)["changed"][0]["what"]
 
 
+def finding(key, severity="HIGH"):
+    return {"id": f"id-{key}", "key": key, "title": "Something", "severity": severity, "state": "OPEN"}
+
+
+def test_a_severe_finding_shows_when_the_number_stays_the_same(cm, compliant, mesh):
+    c = mesh.controls[CONTROL["id"]]
+    c.update(open_findings={"LOW": 1}, severe_findings=[])
+    cm.sync_controls(mesh)
+    assert cm.dashboard("OUT-1")["controls_to_review"] == []
+    c.update(open_findings={"LOW": 0, "HIGH": 1}, severe_findings=[finding("F-7")])
+    out = cm.sync_controls(mesh)
+    assert out["changed"][0]["what"] == "a new open finding: F-7 (HIGH)" and out["assessments"] == [compliant.id]
+    assert "F-7" in cm.requirements("OUT-1")[0]["needs_review"]
+    assert cm.dashboard("OUT-1")["controls_to_review"][0]["why"] == ["open finding: F-7 (HIGH)"]
+    assert cm.sync_controls(mesh)["changed"] == []                       # said once; it stays on what needs attention
+    c.update(open_findings={"CRITICAL": 1}, severe_findings=[finding("F-7", "CRITICAL")])
+    assert cm.sync_controls(mesh)["changed"][0]["what"] == "the finding F-7 is now CRITICAL (was HIGH)"
+    c.update(open_findings={}, severe_findings=[])
+    assert "open findings: 0" in cm.sync_controls(mesh)["changed"][0]["what"]
+    assert cm.dashboard("OUT-1")["controls_to_review"] == []
+
+
+def test_an_assurancemesh_that_does_not_name_its_findings(cm, compliant, mesh):
+    c = mesh.controls[CONTROL["id"]]
+    c["open_findings"] = {"LOW": 1}
+    cm.sync_controls(mesh)
+    c["open_findings"] = {"LOW": 0, "CRITICAL": 1}
+    assert cm.sync_controls(mesh)["changed"][0]["what"] == "open findings that are high or critical: 1 (was 0)"
+    assert cm.dashboard("OUT-1")["controls_to_review"][0]["why"] == ["open findings that are high or critical: 1"]
+    c["severe_findings"] = [finding("F-1", "CRITICAL")]                  # it is newer now: nobody knows if F-1 is new
+    assert cm.sync_controls(mesh)["changed"] == []
+    assert cm.dashboard("OUT-1")["controls_to_review"][0]["why"] == ["open finding: F-1 (CRITICAL)"]
+
+
 def test_a_new_assessment_with_the_same_conclusion_flags_nothing(cm, compliant, mesh):
     cm.sync_controls(mesh)
     mesh.controls[CONTROL["id"]]["dimensions"] = dimensions(number=2)

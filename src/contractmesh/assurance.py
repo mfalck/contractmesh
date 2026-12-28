@@ -9,6 +9,7 @@ from typing import Any, Dict, List, Optional, Set
 DIMENSIONS = {"DESIGN": "design", "IMPLEMENTATION": "implementation",
               "OPERATING_EFFECTIVENESS": "operating effectiveness"}
 OBJECTIVE = "control_objective"
+SEVERE = ("HIGH", "CRITICAL")
 KEPT = ("conclusion", "assessment_id", "assessed_on", "on_current_version", "overdue_review", "failed_tests_since")
 
 
@@ -30,13 +31,23 @@ def targets(status: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
         "type": "control", "label": control.get("label"), **common,
         "dimensions": _dimensions(status.get("dimensions")),
         "open_findings": sum((status.get("open_findings") or {}).values()),
+        "severe_findings": _severe(status), "severe_count": sum(
+            n for severity, n in (status.get("open_findings") or {}).items() if severity in SEVERE),
         "implementations": {i["id"]: i.get("state") for i in parts}}}
     for i in parts:
         out[i["id"]] = {
             "type": "control_implementation", "label": f"{control.get('label')}: {i.get('scope')}", **common,
             "in_place": i.get("state"), "dimensions": _dimensions(i.get("dimensions")),
-            "open_findings": i.get("open_findings") or 0}
+            "open_findings": i.get("open_findings") or 0, "severe_findings": _severe(i)}
     return out
+
+
+def _severe(status: Dict[str, Any]) -> Optional[Dict[str, Dict[str, Any]]]:
+    """The open findings that are high or critical, by id. None: an AssuranceMesh from before it named them."""
+    given = status.get("severe_findings")
+    if given is None:
+        return None
+    return {f["id"]: {"key": f.get("key") or f["id"], "severity": f.get("severity")} for f in given}
 
 
 def _objective(status: Dict[str, Any]) -> Dict[str, Any]:
@@ -117,6 +128,17 @@ def changes(old: Dict[str, Any], new: Dict[str, Any]) -> List[str]:
             out.append(f"the review of {name} is overdue")
     if old.get("open_findings") != new.get("open_findings"):
         out.append(f"open findings: {new.get('open_findings')} (was {old.get('open_findings')})")
+    # one that is closed and another that is opened leave the number as it was
+    was, now = old.get("severe_findings"), new.get("severe_findings")
+    if was is None or now is None:              # not known by name on either side: only their number can be compared
+        if (new.get("severe_count") or 0) > (old.get("severe_count") or 0) and "severe_count" in old:
+            out.append(f"open findings that are high or critical: {new['severe_count']} (was {old['severe_count']})")
+        return out
+    for i, f in now.items():
+        if i not in was:
+            out.append(f"a new open finding: {f['key']} ({f['severity']})")
+        elif f["severity"] != was[i]["severity"]:
+            out.append(f"the finding {f['key']} is now {f['severity']} (was {was[i]['severity']})")
     return out
 
 
@@ -135,4 +157,8 @@ def attention(target: Dict[str, Any]) -> List[str]:
             out.append(f"{name}: the review is overdue")
         if x["on_current_version"] is False:
             out.append(f"{name}: assessed on an earlier description")
+    severe = target.get("severe_findings")
+    if severe is None and target.get("severe_count"):
+        out.append(f"open findings that are high or critical: {target['severe_count']}")
+    out += [f"open finding: {f['key']} ({f['severity']})" for f in (severe or {}).values()]
     return out

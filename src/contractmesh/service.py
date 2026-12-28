@@ -85,6 +85,12 @@ def _name(name: Optional[str]) -> str:
     return " ".join((name or "").split()).casefold()
 
 
+def _is_lei(lei: str) -> bool:
+    """ISO 17442: 18 letters and digits, and two check digits (ISO 7064, mod 97-10)."""
+    return (len(lei) == 20 and lei.isascii() and lei.isalnum() and lei[18:].isdigit()
+            and int("".join(str(int(ch, 36)) for ch in lei)) % 97 == 1)
+
+
 def _date(value: Any, what: str) -> Optional[dt.date]:
     if value is None or value == "":
         return None
@@ -249,6 +255,21 @@ class ContractMesh:
             self.get(s, Service, i)
         if isinstance(obj, Supplier) and obj.id in (obj.subcontractor_ids or []):
             raise ValidationError("A supplier cannot be its own subcontractor.")
+        if getattr(obj, "lei", None):               # RiskMesh refuses one that is wrong, and then reads nothing at all
+            obj.lei = "".join(obj.lei.split()).upper()
+            if not _is_lei(obj.lei):
+                raise ValidationError(f"'{obj.lei}' is not a valid LEI (20 characters with check digits).")
+        if isinstance(obj, Supplier):
+            if obj.contract_start and obj.contract_end and obj.contract_end < obj.contract_start:
+                raise ValidationError("The contract ends before it starts.")
+            if obj.exit_tested and obj.exit_tested > dt.date.today():
+                raise ValidationError("The exit plan cannot have been tested in the future.")
+            if obj.exit_tested or obj.exit_alternative or obj.exit_weeks is not None:
+                obj.exit_plan = True                # what is said about it says that there is one
+        if isinstance(obj, models.Agreement):
+            self.get(s, Customer, obj.customer_id)
+            if obj.contract_id:
+                self.get(s, Contract, obj.contract_id)
         for name in ("exit_weeks", "exit_cost", "rto_hours", "rpo_hours", "contract_value", "notification_hours",
                      "penalty_per_hour", "penalty_grace_hours", "penalty_cap", "penalty_annual_cap"):
             value = getattr(obj, name, None)
@@ -261,9 +282,10 @@ class ContractMesh:
             self._apply(obj, fields, self.PARTY_FIELDS[cls])
             if hasattr(obj, "name") and not (getattr(obj, "name", "") or "").strip():
                 raise ValidationError(f"A {cls.__name__.lower()} needs a name.")
-            obj = self._new(s, obj)
-            self._check_party(s, obj)
-            return obj
+            if isinstance(obj, models.Agreement) and not obj.customer_id:
+                raise ValidationError("An agreement needs a customer.")
+            self._check_party(s, obj)               # first: it also tidies, which is no change of the record
+            return self._new(s, obj)
 
     def update_party(self, cls: Type[T], entity_id: str, reason: Optional[str] = None, **fields: Any) -> T:
         with self.write(reason) as s:

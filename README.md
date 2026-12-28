@@ -62,6 +62,9 @@ left (or `--language da`), and opens the same database as the command line; its 
 
 - **Requirements:** search and filter, read the wording with its history, and record whether it applies, your conclusion,
   notes and questions, and a new wording. A conclusion that something is met must rest on evidence you tick.
+- **Suppliers and customers:** suppliers with their contract dates, next review, subcontractors and exit plan (where to,
+  how long, what it costs, when it was tested), services, customers, and what is agreed with a customer. They are the same
+  in every project. One that is still used cannot be deleted.
 - **Contracts:** the project's contracts, with the customer or supplier, the status and the dates. *Add document…*
   records the main contract, an appendix or an amendment, and *New document version…* a version of it: its name, when
   it was issued, where it is kept and its SHA-256 checksum.
@@ -168,7 +171,8 @@ does not. With RiskMesh as it is today, a request runs RiskMesh's residual analy
 (`POST /api/simulations`) and reads the run back (`GET /api/runs/{id}`).
 
 RiskMesh reads the suppliers, services, customers and agreements from ContractMesh (`riskmesh sync`, with a token of
-role viewer), and then refuses changes to them there. They are recorded here, over the API.
+role viewer), and then refuses changes to them there. They are recorded here: on the page *Suppliers and customers* in
+the desktop program, or over the API.
 
 ## A project's data
 
