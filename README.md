@@ -211,7 +211,9 @@ database is emptied before each test. CI runs them against PostgreSQL 16.
 ## Security
 
 - Every change, and every refused request and export, is in an audit log whose entries are chained by
-  hash (`contractmesh verify-audit`), written in the same transaction as the change.
+  hash (`contractmesh verify-audit`), written in the same transaction as the change. The command also
+  compares every record with what the log says it should be. Someone who can write in the database could
+  write a new log too, so keep the newest hash somewhere else.
 - API tokens are kept as SHA-256 hashes, expire (90 days by default) and can be revoked. Sessions from single
   sign-on are kept the same way and last 8 hours (at most 24); a restore ends them all.
 - A CSV cell that starts with `=`, `+`, `-` or `@` is written with a `'` before it, so a spreadsheet does

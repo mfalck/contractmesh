@@ -20,7 +20,7 @@ from coremesh.sso import SessionStore
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from . import assurance, db, deadlines, models, project_data
+from . import assurance, audit_rows, db, deadlines, models, project_data
 from . import backup as backups
 from .models import (
     Activity,
@@ -1546,7 +1546,7 @@ class ContractMesh:
 
     def verify_audit(self) -> Dict[str, Any]:
         with self.read() as s:
-            return audit_sql.verify(s, models.AUDIT_LOG)
+            return audit_rows.verify(s)
 
     def record_event(self, action: str, entity_type: str, entity_id: Optional[str], details: Dict[str, Any]) -> None:
         """An event that changes no record: a sign-in, a refused action, an export."""
