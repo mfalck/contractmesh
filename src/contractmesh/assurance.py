@@ -10,7 +10,15 @@ DIMENSIONS = {"DESIGN": "design", "IMPLEMENTATION": "implementation",
               "OPERATING_EFFECTIVENESS": "operating effectiveness"}
 OBJECTIVE = "control_objective"
 SEVERE = ("HIGH", "CRITICAL")
-KEPT = ("conclusion", "assessment_id", "assessed_on", "on_current_version", "overdue_review", "failed_tests_since")
+KEPT = ("conclusion", "assessment_id", "assessed_on", "on_current_version", "overdue_review", "failed_tests_since",
+        "weak_basis", "not_assessed_in")
+WEAK = {"FAILED_TEST": "rests on a test that failed",
+        "EVIDENCE_INSUFFICIENT": "rests on evidence that a review found insufficient",
+        "EVIDENCE_NOT_REVIEWED": "rests on evidence that nobody has reviewed",
+        "EVIDENCE_EXPIRED": "rests on evidence that had expired",
+        "EVIDENCE_NOT_LINKED": "rests on evidence that is not linked to the control",
+        "NO_PERIOD": "rests on nothing that says which period it is about",
+        "PERIOD_NOT_COVERED": "rests on proof that does not cover the whole period"}
 
 
 def _dimensions(given: Any) -> Dict[str, Dict[str, Any]]:
@@ -30,6 +38,7 @@ def targets(status: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
     out = {control["id"]: {
         "type": "control", "label": control.get("label"), **common,
         "dimensions": _dimensions(status.get("dimensions")),
+        "missing_periods": _missing(status),
         "open_findings": sum((status.get("open_findings") or {}).values()),
         "severe_findings": _severe(status), "severe_count": sum(
             n for severity, n in (status.get("open_findings") or {}).items() if severity in SEVERE),
@@ -38,8 +47,18 @@ def targets(status: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
         out[i["id"]] = {
             "type": "control_implementation", "label": f"{control.get('label')}: {i.get('scope')}", **common,
             "in_place": i.get("state"), "dimensions": _dimensions(i.get("dimensions")),
+            "missing_periods": _missing(status, i["id"]),
             "open_findings": i.get("open_findings") or 0, "severe_findings": _severe(i)}
     return out
+
+
+def _missing(status: Dict[str, Any], implementation_id: Optional[str] = None) -> Optional[List[str]]:
+    """The finished periods without proof that the control ran, with the place. None: AssuranceMesh does not say."""
+    given = status.get("missing_periods")
+    if given is None:
+        return None
+    return [f"{x.get('scope')}, {x.get('period')}" for x in given
+            if implementation_id is None or x.get("implementation_id") == implementation_id]
 
 
 def _severe(status: Dict[str, Any]) -> Optional[Dict[str, Dict[str, Any]]]:
@@ -126,6 +145,14 @@ def changes(old: Dict[str, Any], new: Dict[str, Any]) -> List[str]:
             out.append(f"a test of {name} failed after it was assessed")
         if b["overdue_review"] and not a["overdue_review"]:
             out.append(f"the review of {name} is overdue")
+        if a.get("weak_basis") is not None:
+            out += [f"{name}: {WEAK.get(w, w)}" for w in b["weak_basis"] or [] if w not in a["weak_basis"]]
+        if a.get("not_assessed_in") is not None:
+            out += [f"{name}: not assessed in {place}" for place in b["not_assessed_in"] or []
+                    if place not in a["not_assessed_in"]]
+    if old.get("missing_periods") is not None:
+        out += [f"no proof that it ran: {x}" for x in new.get("missing_periods") or []
+                if x not in old["missing_periods"]]
     if old.get("open_findings") != new.get("open_findings"):
         out.append(f"open findings: {new.get('open_findings')} (was {old.get('open_findings')})")
     # one that is closed and another that is opened leave the number as it was
@@ -157,6 +184,9 @@ def attention(target: Dict[str, Any]) -> List[str]:
             out.append(f"{name}: the review is overdue")
         if x["on_current_version"] is False:
             out.append(f"{name}: assessed on an earlier description")
+        out += [f"{name}: {WEAK.get(w, w)}" for w in x.get("weak_basis") or []]
+        out += [f"{name}: not assessed in {place}" for place in x.get("not_assessed_in") or []]
+    out += [f"no proof that it ran: {x}" for x in target.get("missing_periods") or []]
     severe = target.get("severe_findings")
     if severe is None and target.get("severe_count"):
         out.append(f"open findings that are high or critical: {target['severe_count']}")

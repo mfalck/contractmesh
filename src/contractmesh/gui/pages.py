@@ -186,6 +186,9 @@ class RequirementsPage(Page):
             days = tr("{n} {kind} after commencement", n=r.deadline_days, kind=tr(DAYS[r.deadline_day_kind]))
         parent = next((x["requirement"].key for x in self.rows if x["requirement"].id == r.parent_id), None)
         out = [f'<p style="font-size:12pt; font-weight:600; margin:0">{html.escape(f"{r.key} {r.title}")}</p>']
+        if row["newer_source"]:
+            out.append(noted(tr("The document it comes from has a newer version: {label}", label=row["newer_source"]),
+                             "#b45309"))
         if row["needs_review"]:
             out.append(noted(tr("To review: {why}", why=tr_message(row["needs_review"])), "#b45309"))
         out += [heading(tr("Wording, version {n}", n=v.number)), wording(v.text), listing([
@@ -325,6 +328,8 @@ ATTENTION: Tuple[Tuple[str, str, str, bool], ...] = (
     ("milestones_soon", "Milestone soon", "due", False),
     ("evidence_expiring", "Evidence expires soon", "expires", False),
     ("to_review", "Something it rests on changed", "", False),
+    ("source_superseded", "From an earlier version of the document", "", False),
+    ("supplier_dates_differ", "Two end dates for the same supplier", "", False),
     ("assessed_on_an_older_version", "Concluded on an earlier wording", "", False),
     ("concluded_on_weak_evidence", "Concluded on weak evidence", "", False),
     ("evidence_corrected", "Evidence corrected after its review", "", False),
@@ -643,9 +648,9 @@ class ImportPage(Page):
 
 
 PAGES: Tuple[Tuple[str, Callable[[ContractMesh], Page]], ...] = (
-    ("Requirements", RequirementsPage), ("Contracts", records.ContractsPage), ("Gaps", records.GapsPage),
-    ("Plan", records.PlanPage), ("Needs attention", AttentionPage), ("From Excel", ImportPage),
+    ("Needs attention", AttentionPage), ("Requirements", RequirementsPage), ("Contracts", records.ContractsPage),
+    ("Gaps", records.GapsPage), ("Plan", records.PlanPage), ("From Excel", ImportPage),
     ("Risk analysis", risks.AnalysisPage), ("Evidence", EvidencePage), ("Suppliers and customers", PartiesPage))
 
 # where a record is opened: the page's place in PAGES
-OPENS = {"requirement": 0, "contract": 1, "gap": 2, "milestone": 3, "activity": 3}
+OPENS = {"requirement": 1, "contract": 2, "gap": 3, "milestone": 4, "activity": 4}

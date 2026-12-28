@@ -320,6 +320,21 @@ class ContractMesh:
                 q = q.where(cls.updated_at >= changed_since)  # type: ignore[attr-defined]
             return list(s.scalars(q))
 
+    def contract_dates(self) -> Dict[str, Dict[str, Any]]:
+        """The dates in the contracts themselves: the first and last day of each, and of the active ones with each
+        supplier together."""
+        with self.read() as s:
+            contracts = list(s.scalars(select(Contract)))
+        out: Dict[str, Dict[str, Any]] = {"contracts": {}, "suppliers": {}}
+        for c in contracts:
+            out["contracts"][c.id] = {"start": c.effective_date, "end": c.expiration_date}
+        for i in {c.supplier_id for c in contracts if c.supplier_id and c.status == "ACTIVE"}:
+            ends = [c.expiration_date for c in contracts if c.supplier_id == i and c.status == "ACTIVE"]
+            known = [x for x in ends if x]
+            if known and len(known) == len(ends):        # one without an end has none to compare with
+                out["suppliers"][i] = max(known)
+        return out
+
     # -- contracts and documents --------------------------------------------------------------------------
 
     CONTRACT_FIELDS = ("name", "identifier", "customer_id", "supplier_id", "effective_date", "expiration_date",
@@ -368,7 +383,33 @@ class ContractMesh:
             self._apply(v, fields, ("issued", "location", "sha256", "notes"))
             if v.sha256 and not (len(v.sha256) == 64 and all(c in "0123456789abcdef" for c in v.sha256.lower())):
                 raise ValidationError("sha256 must be 64 hexadecimal digits.")
-            return self._new(s, v)
+            before = [x.id for x in s.scalars(select(ContractDocumentVersion).where(
+                ContractDocumentVersion.document_id == document_id))]
+            self._new(s, v)
+            title = self.get(s, ContractDocument, document_id).title
+            for r in s.scalars(select(Requirement)) if before else ():
+                if self._current_version(s, r.id).source_version_id in before:
+                    self._flag_requirement(s, r.id, f"The document it comes from has a new version: {title} {label}")
+            return v
+
+    def _flag_requirement(self, s: Session, requirement_id: str, why: str) -> None:
+        """What was assessed or mapped on the requirement is to be looked at again; what it was flagged for stays."""
+        maps = s.scalars(select(Mapping).where(Mapping.requirement_id == requirement_id, Mapping.ended.is_(False)))
+        for x in (*maps, self._current_assessment(s, requirement_id)):
+            if x is not None and why not in (x.needs_review or ""):
+                x.needs_review = f"{x.needs_review}; {why}" if x.needs_review else why
+
+    def _newer_sources(self, s: Session) -> Dict[str, str]:
+        """For each version of a document that is not its newest: what the newest is called."""
+        out: Dict[str, str] = {}
+        last: Dict[str, ContractDocumentVersion] = {}
+        rows = list(s.scalars(select(ContractDocumentVersion).order_by(ContractDocumentVersion.created_at)))
+        for v in rows:
+            last[v.document_id] = v
+        for v in rows:
+            if last[v.document_id].id != v.id:
+                out[v.id] = last[v.document_id].label
+        return out
 
     def documents(self, contract_id: str) -> List[Dict[str, Any]]:
         with self.read() as s:
@@ -465,6 +506,10 @@ class ContractMesh:
         current = self._current_assessment(s, r.id)
         if current is not None:
             current.needs_review = why
+        for link in s.scalars(select(RequirementLink).where(RequirementLink.to_id == r.id,
+                                                            RequirementLink.kind.in_(("DEPENDS_ON", "REFINES")))):
+            self._flag_requirement(s, link.from_id,
+                                   f"A requirement it builds on changed: {r.key} to version {v.number}")
         return v
 
     @staticmethod
@@ -520,6 +565,7 @@ class ContractMesh:
             if applicability:
                 one_of(applicability, models.APPLICABILITY, "The applicability")
             out = []
+            newer = self._newer_sources(s)
             for r in s.scalars(q):
                 v = self._current_version(s, r.id)
                 if search and search.casefold() not in f"{r.key} {r.title} {v.text}".casefold():
@@ -531,7 +577,7 @@ class ContractMesh:
                     continue
                 maps = list(s.scalars(select(Mapping).where(Mapping.requirement_id == r.id, Mapping.ended.is_(False))))
                 out.append({
-                    "requirement": r, "version": v,
+                    "requirement": r, "version": v, "newer_source": newer.get(v.source_version_id or ""),
                     "applicability": a.state if a else "NOT_ASSESSED",
                     "compliance": c.conclusion if c else "NOT_ASSESSED",
                     "compliance_on_version": c.version_id == v.id if c else None, "assessment": c,
@@ -1343,6 +1389,13 @@ class ContractMesh:
                                      if r["requirement"].id in {m.requirement_id for m in maps
                                                                 if m.control["id"] == target_id}]})
         read = [x.fetched_at for i, x in snaps.items() if x.fetched_at and i in {m.control["id"] for m in maps}]
+        ends = self.contract_dates()["suppliers"]
+        with self.read() as s:
+            used = set(s.scalars(select(Contract.supplier_id).where(Contract.project_id == p.id)))
+            differ = [{"id": x.id, "name": x.name, "href": f"{API}/suppliers/{x.id}",
+                       "why": f"until {x.contract_end} on the supplier, until {ends[x.id]} in the contract"}
+                      for x in s.scalars(select(Supplier).order_by(Supplier.name))
+                      if x.id in used and x.id in ends and x.contract_end and x.contract_end != ends[x.id]]
         marks = [] if filtered else self.milestones(project)       # a milestone is the project's
         return {
             "requirements": len(reqs), **by,
@@ -1350,6 +1403,9 @@ class ContractMesh:
             "without_control": [brief(r) for r in relevant if r["mappings"] == 0],
             "not_assessed": [brief(r) for r in reqs if r["compliance"] == "NOT_ASSESSED"],
             "assessed_on_an_older_version": [brief(r) for r in reqs if r["compliance_on_version"] is False],
+            "source_superseded": [brief(r, why=f"the newest version is {r['newer_source']}") for r in relevant
+                                  if r["newer_source"]],
+            "supplier_dates_differ": differ,
             "to_review": [brief(r, why=r["needs_review"]) for r in reqs if r["needs_review"]],
             "reviews_overdue": [brief(r, review_by=r["assessment"].review_by) for r in reqs if r["assessment"]
                                 and r["assessment"].review_by and r["assessment"].review_by < on],
@@ -1432,7 +1488,8 @@ class ContractMesh:
 
     EXPORT_COLUMNS = ("key", "title", "kind", "category", "contract", "parent", "owner", "priority", "version",
                       "source", "applicability", "compliance", "compliance_on_current_version", "mappings",
-                      "coverage", "deadline", "open_gaps", "needs_review")
+                      "coverage", "deadline", "open_gaps", "needs_review", "as_of", "assessed_on",
+                      "newer_source", "controls_to_look_at")
 
     def export_rows(self, project: str) -> List[Dict[str, Any]]:
         """The project's requirements with their state, one row each, for a CSV status overview."""
@@ -1447,8 +1504,14 @@ class ContractMesh:
             for g in s.scalars(select(Gap).where(Gap.project_id == p.id, Gap.state != "CLOSED")):
                 if g.requirement_id:
                     open_gaps[g.requirement_id] = open_gaps.get(g.requirement_id, 0) + 1
+            maps: Dict[str, List[str]] = {}
+            for m in s.scalars(select(Mapping).where(Mapping.ended.is_(False))):
+                maps.setdefault(m.requirement_id, []).append(m.control["id"])
+            snaps = {x.target_id: x for x in s.scalars(select(ControlSnapshot))}
         rows = []
         for r in self.requirements(project):
+            looks = [f"{x.status.get('label')}: {why}" for i in maps.get(r["requirement"].id, [])
+                     if (x := snaps.get(i)) is not None and x.status for why in assurance.attention(x.status)]
             req, v = r["requirement"], r["version"]
             source = ", ".join(x for x in (docs.get(v.source_version_id or ""), v.source_section,
                                            v.source_reference) if x)
@@ -1458,7 +1521,9 @@ class ContractMesh:
                          "applicability": r["applicability"], "compliance": r["compliance"],
                          "compliance_on_current_version": r["compliance_on_version"], "mappings": r["mappings"],
                          "coverage": "/".join(r["coverage"]), "deadline": r["deadline"],
-                         "open_gaps": open_gaps.get(req.id, 0), "needs_review": r["needs_review"]})
+                         "open_gaps": open_gaps.get(req.id, 0), "needs_review": r["needs_review"],
+                         "as_of": today(), "assessed_on": r["assessment"].assessed_on if r["assessment"] else None,
+                         "newer_source": r["newer_source"], "controls_to_look_at": "; ".join(looks)})
         return rows
 
     # -- a project's data, whole; backup and restore ------------------------------------------------------------

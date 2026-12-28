@@ -129,7 +129,7 @@ class EvidencePage(Page):
             if colour:
                 tints[i, 0] = colour
         self.table.fill(cells, [e.id for e in shown], tints)
-        self.count.setText(tr("No evidence yet.") if not self.rows
+        self.count.setText(tr("No evidence yet. The proof that controls ran is in AssuranceMesh.") if not self.rows
                            else tr("{n} of {total} registered", n=len(shown), total=len(self.rows)))
         self.show_chosen()
 

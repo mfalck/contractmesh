@@ -21,7 +21,8 @@ from contractmesh import import_requirements as imp  # noqa: E402
 from contractmesh.gui import dialogs, evidence, i18n, pages, parties, records, risks, widgets  # noqa: E402
 from contractmesh.gui.app import MainWindow  # noqa: E402
 
-CONTRACTS, GAPS, PLAN, ATTENTION, IMPORT, ANALYSIS, EVIDENCE, PARTIES = 1, 2, 3, 4, 5, 6, 7, 8
+CONTRACTS, GAPS, PLAN, IMPORT, ANALYSIS, EVIDENCE, PARTIES = 2, 3, 4, 5, 6, 7, 8
+ATTENTION, REQUIREMENTS = 0, 1
 
 
 @pytest.fixture
@@ -43,6 +44,8 @@ def app():
 @pytest.fixture
 def window(app, cm, project, said):
     w = MainWindow(cm, "here.db")
+    assert w.stack.currentIndex() == ATTENTION         # what needs someone comes first
+    w.nav.setCurrentRow(REQUIREMENTS)
     yield w
     w.deleteLater()
 
@@ -128,8 +131,8 @@ def test_what_the_user_wrote_is_not_translated(window, cm, said):
     cm.create_requirement("OUT-1", "R1", "Title", "Owner", source_reference="Source", owner="Critical")
     window.language.setCurrentIndex(window.language.findData("da"))
     window.change_language()
-    page = window.pages[0]
-    assert window.nav.item(0).text() == "Krav" and page.table.horizontalHeaderItem(1).text() == "Titel"
+    page = window.pages[REQUIREMENTS]
+    assert window.nav.item(REQUIREMENTS).text() == "Krav" and page.table.horizontalHeaderItem(1).text() == "Titel"
     assert (cells(page.table, 1), cells(page.table, 5)) == (["Title"], ["Critical"])
     assert i18n.tr_message("The requirement changed to version 2: Title") == "Kravet er ændret til version 2: Title"
 
@@ -139,7 +142,7 @@ def test_what_the_user_wrote_is_not_translated(window, cm, said):
 def test_the_requirements_are_shown_searched_and_filtered(window, cm, requirement):
     cm.create_requirement("OUT-1", "SEC-9", "Logs", "Logs are kept.", source_reference="A", deadline="2020-01-01")
     cm.decide_applicability(requirement.id, "APPLICABLE", "Lead")
-    page = window.pages[0]
+    page = window.pages[REQUIREMENTS]
     window.refresh()
     assert cells(page.table, 0) == ["SEC-4.2", "SEC-9"] and page.count.text() == "2 of 2 requirements"
     page.search.setText("customer DAILY")
@@ -168,7 +171,7 @@ def test_numbers_are_sorted_as_numbers(window, cm, project):
     for key in ("7.10", "7.2", "A-1", "7.2.1"):
         cm.create_requirement("OUT-1", key, key, "Text", source_reference="A")
     window.refresh()
-    table = window.pages[0].table
+    table = window.pages[REQUIREMENTS].table
     assert cells(table, 0) == ["7.2", "7.2.1", "7.10", "A-1"]
     table.sortItems(0, Qt.SortOrder.DescendingOrder)
     assert cells(table, 0) == ["A-1", "7.10", "7.2.1", "7.2"]
@@ -179,13 +182,13 @@ def test_a_contracts_wording_is_not_read_as_markup(window, cm, project):
     r = cm.create_requirement("OUT-1", "R1", bad, bad, source_reference=bad, owner=bad, notes=bad)
     cm.add_note(r.id, bad)
     window.refresh()
-    window.pages[0].choose(r.id)
-    text = window.pages[0].text
+    window.pages[REQUIREMENTS].choose(r.id)
+    text = window.pages[REQUIREMENTS].text
     assert text.toPlainText().count(bad) == 5 and "<img" not in text.toHtml()
 
 
 def test_a_requirement_from_new_to_concluded(window, cm, project, said):
-    page = window.pages[0]
+    page = window.pages[REQUIREMENTS]
     form = dialogs.RequirementForm(page, cm, project.id)
     assert fill(form, key="7.1", title="Logs", text="Logs are kept.", deadline="soon") is None
     assert "write the date as" in said.pop()
@@ -255,7 +258,8 @@ def test_what_needs_attention_opens_what_it_is_about(window, cm, requirement, sa
     page.kinds.choose("deadlines_passed")
     page.items.setCurrentCell(0, 0)
     page.open_item()
-    assert window.stack.currentIndex() == 0 and window.pages[0].table.key() == requirement.id and said == []
+    assert window.stack.currentIndex() == REQUIREMENTS and said == []
+    assert window.pages[REQUIREMENTS].table.key() == requirement.id
 
 
 def test_evidence_is_reviewed_and_corrected_and_both_are_shown(window, cm, project, requirement, said):
@@ -419,7 +423,7 @@ def assurancemesh(*controls, available=True):
 
 
 def test_a_requirement_is_mapped_to_a_control_chosen_by_number_and_title(window, cm, requirement, said):
-    page = window.pages[0]
+    page = window.pages[REQUIREMENTS]
     page.assurance = assurancemesh(("CTL-10", "Restore test"), ("CTL-01", "Backup", "Data centre"))
     window.refresh()
     page.choose(requirement.id)
@@ -463,7 +467,7 @@ def assessed(conclusion, assessment, **more):
 
 
 def test_a_conclusion_rests_on_the_mapped_controls_and_confirms_the_mappings(window, cm, requirement, said):
-    page = window.pages[0]
+    page = window.pages[REQUIREMENTS]
     page.assurance = assurancemesh(("CTL-01", "Backup"), ("CTL-02", "Restore test"), ("CTL-03", "Alerts"))
     controls = page.assurance().controls
     controls["uuid-0"]["dimensions"] = {"DESIGN": assessed("EFFECTIVE", "a-0"),
@@ -507,7 +511,7 @@ def test_a_conclusion_rests_on_the_mapped_controls_and_confirms_the_mappings(win
 
 
 def test_a_requirement_is_mapped_to_an_objective_and_shows_its_target(window, cm, project, requirement, said):
-    page = window.pages[0]
+    page = window.pages[REQUIREMENTS]
     page.assurance = assurancemesh(("CTL-01", "Backup"))
     page.assurance().objectives["obj-1"] = objective_status()
     window.refresh()
@@ -577,7 +581,7 @@ def test_why_something_must_be_looked_at_is_said_in_danish():
 
 
 def test_requirements_are_linked_and_each_shows_the_other(window, cm, requirement, said, monkeypatch):
-    page = window.pages[0]
+    page = window.pages[REQUIREMENTS]
     other = cm.create_requirement("OUT-1", "U-5.1", "Notice", "We are told within 24 hours.", source_reference="Annex")
     window.refresh()
     page.choose(requirement.id)
@@ -604,14 +608,15 @@ def test_a_control_to_look_at_opens_its_requirement(window, cm, requirement, sai
     assert cells(page.items, 3) == [f"requirement {requirement.key}; never read from AssuranceMesh"]
     page.items.setCurrentCell(0, 0)
     page.open_item()
-    assert window.stack.currentIndex() == 0 and window.pages[0].table.key() == requirement.id and said == []
+    assert window.stack.currentIndex() == REQUIREMENTS and said == []
+    assert window.pages[REQUIREMENTS].table.key() == requirement.id
 
 
 def test_a_gap_from_a_requirement_to_closed(window, cm, project, requirement, said, monkeypatch):
     opened = []
     monkeypatch.setattr(records.GapForm, "exec", lambda form: opened.append(
         fill(form, key="GAP-1", description="No restore test", target="2020-01-01")) or True)
-    page = window.pages[0]
+    page = window.pages[REQUIREMENTS]
     window.refresh()
     page.choose(requirement.id)
     page.new_gap()
@@ -706,7 +711,7 @@ def test_every_page_opens_in_danish(window, cm, project, requirement, said):
     window.language.setCurrentIndex(window.language.findData("da"))
     window.change_language()
     names = [window.nav.item(i).text() for i in range(window.nav.count())]
-    assert names[:4] == ["Krav", "Kontrakter", "Gaps", "Plan"]
+    assert names[:5] == ["Kræver handling", "Krav", "Kontrakter", "Gaps", "Plan"]
     for i in range(window.nav.count()):
         window.nav.setCurrentRow(i)
     assert said == []
@@ -777,9 +782,9 @@ def test_a_gap_is_linked_to_a_risk_chosen_by_name(window, cm, requirement, said)
     page.choose(gap.id)
     assert "Risks in RiskMesh\nLoss of customer data · Lost files cannot be restored." in page.text.toPlainText()
 
-    requirements = window.pages[0]
+    requirements = window.pages[REQUIREMENTS]
     requirements.riskmesh = page.riskmesh
-    window.nav.setCurrentRow(0)
+    window.nav.setCurrentRow(REQUIREMENTS)
     requirements.choose(requirement.id)
     assert requirements.buttons[10].text() == "Link to a risk…" and requirements.buttons[10].isEnabled()
     form = risks.RiskLinkForm(requirements, cm, "OUT-1", requirements.riskmesh, requirement=requirement)
