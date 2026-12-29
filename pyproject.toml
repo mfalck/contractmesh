@@ -22,7 +22,7 @@ dependencies = [
 [project.optional-dependencies]
 gui = ["PySide6-Essentials>=6.6"]
 postgres = ["psycopg[binary]>=3.2"]
-dev = ["pytest>=8", "ruff>=0.17.8", "mypy>=2.5.0"]
+dev = ["pytest>=9.2.0", "ruff>=0.17.8", "mypy>=2.5.0"]
 
 [project.scripts]
 contractmesh = "contractmesh.cli:main"
