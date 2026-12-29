@@ -13,6 +13,7 @@ One Python process, one database. SQLite for one person, PostgreSQL for a server
                  ├─► service.py ─► models.py / db.py ─► database (with the audit log)
  API (api.py) ───┘       │
                          ├─ deadlines.py      dates from the commencement date
+                         ├─ terms.py, subcontractors.py   limits as figures, ours against each subcontractor's
                          ├─ import_requirements.py, xlsx.py   a workbook's rows, checked before they are stored
                          ├─ assurance.py      what changed in a control's status
                          ├─ project_data.py   a project exported whole, or deleted
@@ -30,6 +31,7 @@ Only `adapters.py` speaks to other programs, and nothing reads their databases.
 | Control assurance is a program of its own, AssuranceMesh | The first specification kept it as a module in ContractMesh 0.1. It was decided afterwards to have three programs that call each other's APIs. |
 | What was assessed is added, never changed | A conclusion must show what it was based on. The database session refuses the change, not only the service. |
 | Nothing is concluded automatically | A changed control flags what rests on it. A person concludes again. |
+| A requirement's limits are written as figures by a person, not read from the wording | A figure read wrongly would hide the very difference it is there to show. |
 | Controls are read on request, not pushed | No program has to be reachable from the others. |
 | All statuses are read each time | A review becomes overdue without any record changing, so "changed since" would miss it. |
 | Workbooks are read by the command line and the desktop program, not over the API | The file is on the user's own computer, and the API need not take files from others. |

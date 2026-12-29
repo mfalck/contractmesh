@@ -967,3 +967,48 @@ def test_parties_need_no_project_and_say_it_in_danish(app, cm, said):
         assert i18n.tr_message(message) != message
     assert parties.shown(1250000) == "1.250.000" and parties.shown(2.5) == "2,5"
     w.deleteLater()
+
+
+def test_a_limit_is_written_as_a_figure_and_the_subcontractors_page_compares(window, cm, project, said, monkeypatch):
+    from contractmesh.gui import subcontractors as page_of
+    from contractmesh.models import Supplier
+    ops = cm.create_party(Supplier, name="Fjordby")
+    under = cm.create_contract("OUT-1", "U-1", "Operation", supplier_id=ops.id, status="ACTIVE")
+    theirs = cm.create_requirement("OUT-1", "U-5.1", "Notice", "Within 24 hours.", source_reference="B",
+                                   contract_id=under.id, terms=[{"what": "Notice", "comparison": "AT_MOST", "value": 24,
+                                                                 "unit": "HOURS"}])
+    ours = cm.create_requirement("OUT-1", "6.1", "Notice", "Within 4 hours.", source_reference="A",
+                                 supplier_ids=[ops.id])
+    form = dialogs.RequirementForm(window, cm, project.id, ours)
+    what, _, value, _ = form.limits[0]
+    what.setText("notice")
+    value.setText("four")
+    form.accept()
+    assert "write a number" in said[-1]
+    value.setText("4")
+    form.accept()
+    assert form.result() and cm.requirement(ours.id)["requirement"].terms[0]["value"] == 4
+
+    names = [name for name, _ in pages.PAGES]
+    window.nav.setCurrentRow(names.index("Subcontractors"))
+    page = window.pages[names.index("Subcontractors")]
+    assert page.chosen()["state"] == "NOT_PASSED_ON" and page.not_needed.isEnabled()
+
+    def decide(form):
+        form.reason.setPlainText("Ours only")
+        form.accept()
+        return form.result()
+    monkeypatch.setattr(page_of.NotNeededForm, "exec", decide)
+    page.decide()
+    assert page.chosen()["state"] == "NOT_NEEDED" and "Ours only" in page.text.toPlainText()
+    page.take_back()
+    cm.link_requirements(ours.id, theirs.id)
+    window.refresh()
+    assert page.chosen()["state"] == "LOOSER" and "theirs is at most 24 hours" in page.text.toPlainText()
+    page.open_chosen()
+    assert window.nav.currentRow() == pages.OPENS["requirement"]
+    i18n.set_language("da")
+    window.build()
+    window.nav.setCurrentRow(names.index("Subcontractors"))
+    page = window.pages[names.index("Subcontractors")]
+    assert "vores er højst 4 timer, deres er højst 24 timer" in page.text.toPlainText()

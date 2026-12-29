@@ -65,6 +65,12 @@ left (or `--language da`), and opens the same database as the command line; its 
 - **Suppliers and customers:** suppliers with their contract dates, next review, subcontractors and exit plan (where to,
   how long, what it costs, when it was tested), services, customers, and what is agreed with a customer. They are the same
   in every project. One that is still used cannot be deleted.
+- **Subcontractors:** per subcontractor, which requirements are passed on to it, and whether its limits are enough for ours.
+  Write a requirement's limits as figures under *Edit…*, and link it to the subcontractor's (*Link to a requirement…*).
+  Limits are compared when they have the same name, and the answer is certain: 1 month against 30 days is not. A
+  requirement concerns the suppliers it names, or else those that its services use. One that is linked but has no
+  figures is not compared: read both. When a wording changes, its figures are not trusted until someone has saved them
+  again.
 - **Contracts:** the project's contracts, with the customer or supplier, the status and the dates. *Add document…*
   records the main contract, an appendix or an amendment, and *New document version…* a version of it: its name, when
   it was issued, where it is kept and its SHA-256 checksum.

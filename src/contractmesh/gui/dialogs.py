@@ -5,7 +5,15 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 
 from coremesh.errors import DomainError
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QCheckBox, QComboBox, QListWidget, QListWidgetItem, QWidget
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
+    QHBoxLayout,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QWidget,
+)
 
 from .. import import_requirements as imp
 from ..adapters import Unavailable
@@ -25,13 +33,16 @@ from .widgets import (
     EVIDENCE,
     EVIDENCE_KIND,
     KIND,
+    LIMIT,
     LINK,
     MAPPING_KIND,
     OBJECTIVE_CONCLUSION,
     PRIORITY,
     REVIEW,
+    UNIT,
     Form,
     button,
+    choice,
     day_of,
     label,
     natural,
@@ -81,7 +92,9 @@ class RequirementForm(Form):
     def __init__(self, parent: Optional[QWidget], cm: ContractMesh, project: str, requirement: Any = None):
         r = self.requirement = requirement
         super().__init__(parent, tr("Edit {key}", key=r.key) if r else tr("New requirement"))
+        self.setMinimumWidth(680)
         self.cm, self.project = cm, project
+        self.version = cm.requirement(r.id)["versions"][-1].number if r else 1
         if r is None:
             self.key = self.line(tr("Number"), None, tr("as in the contract, e.g. 7.1.2"))
         self.title = self.line(tr("Title"), r.title if r else None)
@@ -97,7 +110,43 @@ class RequirementForm(Form):
         self.deadline = self.line(tr("Deadline"), r.deadline if r else None, tr("a date, e.g. 2026-03-31"))
         self.days = self.line(tr("or days after commencement"), r.deadline_days if r else None)
         self.day_kind = self.pick(tr("counted in"), DAYS, r.deadline_day_kind if r else "CALENDAR")
+        self.limits: List[Tuple[QLineEdit, QComboBox, QLineEdit, QComboBox]] = []
+        here = list(r.terms or []) if r else []
+        for n in range(max(3, len(here) + 1)):
+            self._limit(tr("Limits as figures") if n == 0 else "", here[n] if n < len(here) else None)
         self.notes = self.words(tr("Notes"), r.notes if r else None, height=60)
+
+    def _limit(self, name: str, term: Optional[Dict[str, Any]]) -> None:
+        """A line such as: Incident notice | at most | 4 | hours"""
+        what, value = QLineEdit(term["what"] if term else ""), QLineEdit(f"{term['value']:g}" if term else "")
+        what.setPlaceholderText(tr("what, e.g. notice of an incident"))
+        what.setAccessibleName(tr("What the limit is about"))
+        value.setAccessibleName(tr("The limit's figure"))
+        value.setMaximumWidth(60)
+        what.setMinimumWidth(230)
+        how, unit = choice(LIMIT, term["comparison"] if term else None), choice(UNIT, term["unit"] if term else None)
+        line = QHBoxLayout()
+        line.addWidget(what, 1)
+        for w in (how, value, unit):
+            line.addWidget(w)
+        self.form.addRow(name, line)
+        self.limits.append((what, how, value, unit))
+
+    def terms(self) -> List[Dict[str, Any]]:
+        out = []
+        for what, how, value, unit in self.limits:
+            about, figure = words_of(what), words_of(value)
+            if about is None and figure is None:
+                continue
+            if about is None or figure is None:
+                raise ValueError(tr("A limit needs both what it is about and a figure."))
+            try:
+                number = float(figure.replace(",", "."))
+            except ValueError:
+                raise ValueError(tr("{what}: write a number, e.g. 4 or 99.5.", what=about)) from None
+            out.append({"what": " ".join(about.split()), "comparison": how.currentData(),
+                        "value": int(number) if number.is_integer() else number, "unit": unit.currentData()})
+        return out
 
     def fields(self) -> Dict[str, Any]:
         days = words_of(self.days)
@@ -110,7 +159,8 @@ class RequirementForm(Form):
                 "priority": self.priority.currentData(), "category": words_of(self.category),
                 "owner": words_of(self.owner), "responsible_function": words_of(self.function),
                 "deadline": deadline, "deadline_days": int(days) if days else None,
-                "deadline_day_kind": self.day_kind.currentData(), "notes": words_of(self.notes)}
+                "deadline_day_kind": self.day_kind.currentData(), "notes": words_of(self.notes),
+                "terms": self.terms()}
 
     def save(self) -> Any:
         fields, r = self.fields(), self.requirement
@@ -121,6 +171,8 @@ class RequirementForm(Form):
         if not fields["title"]:
             raise ValueError(tr("A requirement needs a title."))
         changed = {k: v for k, v in fields.items() if v != getattr(r, k)}
+        if r.terms and r.terms_version != self.version:          # saved again: they are right for the wording now
+            changed["terms"] = fields["terms"]
         return self.cm.update_requirement(r.id, **changed) if changed else r
 
 
