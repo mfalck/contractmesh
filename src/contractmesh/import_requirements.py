@@ -16,7 +16,7 @@ import hashlib
 import re
 from dataclasses import dataclass, field
 from pathlib import PurePath
-from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Sequence, Set, Tuple
 
 from coremesh import sql as audit_sql
 from coremesh.errors import ValidationError
@@ -24,7 +24,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from . import models, terms, xlsx
-from .models import Contract, Requirement
+from .models import Contract, Requirement, RequirementLink
 from .service import ContractMesh
 
 MAX_BYTES = 20_000_000
@@ -32,7 +32,7 @@ MAX_ROWS = 10_000
 MAX_HEADER_ROW = 30
 
 FIELDS = ("key", "title", "text", "source", "section", "parent", "kind", "category", "priority",
-          "responsible_function", "owner", "deadline", "terms", "notes")
+          "responsible_function", "owner", "deadline", "terms", "fulfils", "notes")
 # Headers that are recognised, compared without case, spaces and punctuation; the first match wins.
 HEADERS: Dict[str, Tuple[str, ...]] = {
     "key": ("requirement id", "requirement no", "requirement number", "requirement key", "req id", "req no", "krav id",
@@ -53,6 +53,8 @@ HEADERS: Dict[str, Tuple[str, ...]] = {
     "deadline": ("deadline", "due", "due date", "frist", "tidsfrist", "forfald"),
     "terms": ("limits", "limits as figures", "service levels", "service level", "sla", "frister og niveauer",
               "frister og niveauer som tal", "grænser", "servicemål", "serviceniveau", "serviceniveauer"),
+    "fulfils": ("fulfils", "fulfils requirement", "fulfils requirements", "fulfils customer requirement", "fulfills",
+                "opfylder", "opfylder krav", "opfylder kundekrav", "opfylder kundens krav"),
     "notes": ("notes", "note", "comment", "comments", "remarks", "noter", "kommentar", "kommentarer", "bemærkning",
               "bemærkninger"),
 }
@@ -69,6 +71,8 @@ PRIORITIES = {"low": "LOW", "lav": "LOW", "medium": "MEDIUM", "middel": "MEDIUM"
 # the fields an import can change on a requirement that is here, beside its wording
 CHANGEABLE = ("title", "kind", "category", "priority", "responsible_function", "owner", "deadline", "deadline_days",
               "deadline_day_kind", "terms", "notes")
+
+COUNTED = ("DEPENDS_ON", "REFINES")                    # the links that show what is passed on (subcontractors.py)
 
 _DAYS = re.compile(
     r"^(?P<days>\d{1,4})\s*"
@@ -114,6 +118,7 @@ class Row:
     values: Dict[str, Any] = field(default_factory=dict)
     problems: List[str] = field(default_factory=list)       # why it cannot be used
     warnings: List[str] = field(default_factory=list)       # what a person should look at
+    as_number: bool = False                           # what it fulfils is a number in Excel, which drops a last 0
 
 
 @dataclass
@@ -138,6 +143,7 @@ class Item:
     changes: Dict[str, Tuple[Any, Any]] = field(default_factory=dict)      # field -> (here, in the sheet)
     problems: List[str] = field(default_factory=list)
     warnings: List[str] = field(default_factory=list)
+    links: List[str] = field(default_factory=list)    # the numbers of the requirements it is to be linked to
 
 
 # -- reading ------------------------------------------------------------------------------------------------
@@ -259,6 +265,8 @@ def _row(number: int, got: Dict[str, Any]) -> Row:
                 row.warnings.append(f"the {f} {_text(got[f])!r} is not known and is left out")
     if "deadline" in got:
         _deadline(row, got["deadline"])
+    if "fulfils" in got:
+        _fulfils(row, got["fulfils"])
     if "terms" in got:
         _terms(row, got["terms"])
     if "key" not in row.values and not row.problems:
@@ -309,6 +317,17 @@ def _deadline(row: Row, value: Any) -> None:
         return
     row.values["deadline_text"] = text
     row.warnings.append(f"the deadline {text!r} is {why}: it is kept in the notes, and no date is set")
+
+
+def _fulfils(row: Row, value: Any) -> None:
+    """The numbers of the requirements it helps to keep, with a comma, ; or line between them."""
+    if isinstance(value, (dt.date, dt.time)):
+        row.warnings.append(f"Excel has made the number it fulfils a date ({_text(value)}), and it is not linked: "
+                            "format the column as text and write it again")
+        return
+    keys = [" ".join(x.split()) for x in re.split(r"[;,\n]", _text(value))]
+    row.values["fulfils"] = [k for k in dict.fromkeys(keys) if k]
+    row.as_number = isinstance(value, float) and not value.is_integer()
 
 
 def _terms(row: Row, value: Any) -> None:
@@ -388,6 +407,7 @@ def _plan(cm: ContractMesh, s: Session, project: str, sheet: Sheet, source: Opti
             numbers.setdefault(row.values["key"].casefold(), []).append(row.number)
     items = [_item(cm, s, row, here, numbers, source, contract_id, kind) for row in sheet.rows]
     _check_parents(items, here)
+    _check_links(s, items, {row.number for row in sheet.rows if row.as_number}, here, contract_id)
     return items
 
 
@@ -501,6 +521,45 @@ def _check_parents(items: List[Item], here: Dict[str, Requirement]) -> None:
                     usable.discard(i.key)
 
 
+def _check_links(s: Session, items: List[Item], as_number: Set[int], here: Dict[str, Requirement],
+                 contract_id: Optional[str]) -> None:
+    """Which requirements each row is to be linked to. A link is only added, never removed, and only to a number that is
+    certain: a wrong one would say that something is passed on when it is not."""
+    usable = {i.key for i in items if i.action not in ("error", "skip")} | set(here)
+    key_of = {r.id: k for k, r in here.items()}
+    linked: Dict[str, List[str]] = {}
+    for link in s.scalars(select(RequirementLink).where(RequirementLink.kind.in_(COUNTED))):
+        if link.from_id in key_of and link.to_id in key_of:
+            linked.setdefault(key_of[link.to_id], []).append(key_of[link.from_id])
+    with_supplier = set(s.scalars(select(Contract.id).where(Contract.supplier_id.is_not(None))))
+    for i in items:
+        wanted = i.fields.pop("fulfils", [])
+        if i.action in ("error", "skip"):
+            continue
+        new = []
+        for key in wanted:
+            if key == i.key:
+                i.warnings.append("it is said to fulfil itself, and is not linked")
+            elif key not in usable:
+                i.warnings.append(f"it is not linked to {key!r}, which is not in the project or among the rows that "
+                                  "can be used")
+            elif i.row in as_number and f"{key}0" in usable:
+                i.warnings.append(f"it is not linked: the number is {key!r} or '{key}0', as Excel drops a last 0. "
+                                  "Format the column as text")
+            else:
+                new.append(key)
+        before = sorted(linked.get(i.key, []))
+        added = [k for k in new if k not in before]
+        if new and (here[i.key].contract_id if i.key in here else contract_id) not in with_supplier:
+            i.warnings.append("it is not in a contract with a supplier, so the link does not show that anything is "
+                              "passed on: choose the subcontractor's contract")
+        if added:
+            i.links = added
+            if i.action != "create":
+                i.changes["fulfils"] = (before or None, before + added)
+                i.action = "change"
+
+
 # -- storing ------------------------------------------------------------------------------------------------
 
 def apply(cm: ContractMesh, project: str, sheet: Sheet, *, source: Optional[str] = None, contract: Optional[str] = None,
@@ -536,7 +595,11 @@ def apply(cm: ContractMesh, project: str, sheet: Sheet, *, source: Optional[str]
             _change(cm, s, cm.get(s, Requirement, ids[i.key]), i, ids, source, f"{reason} ({where})")
         for i in changed:                      # when every parent is in its place
             cm._check_requirement(s, cm.get(s, Requirement, ids[i.key]))
-        result = {"created": len(made), "changed": len(changed),
+        links = [RequirementLink(from_id=ids[key], to_id=ids[i.key], kind="DEPENDS_ON")
+                 for i in (*made, *changed) for key in i.links]
+        for link in links:
+            cm._new(s, link)
+        result = {"created": len(made), "changed": len(changed), "linked": len(links),
                   "new_versions": sum(1 for i in changed if "text" in i.changes),
                   "not_changed": 0 if update else sum(1 for i in items if i.action == "change"),
                   "same": sum(1 for i in items if i.action == "same"),
@@ -548,7 +611,7 @@ def apply(cm: ContractMesh, project: str, sheet: Sheet, *, source: Optional[str]
 
 def _change(cm: ContractMesh, s: Session, r: Requirement, item: Item, ids: Dict[str, str], source: Optional[str],
             why: str) -> None:
-    fields = {f: new for f, (_, new) in item.changes.items() if f not in ("text", "parent")}
+    fields = {f: new for f, (_, new) in item.changes.items() if f not in ("text", "parent", "fulfils")}
     if "parent" in item.changes:
         fields["parent_id"] = ids[item.fields["parent"]]
     cm._apply(r, fields, cm.REQUIREMENT_FIELDS)

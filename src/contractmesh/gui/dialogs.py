@@ -568,7 +568,7 @@ class UnlinkForm(Form):
 FIELD_NAMES = {"key": "Number", "title": "Title", "text": "Wording", "source": "Source", "section": "Section",
                "parent": "Under number", "kind": "Kind", "category": "Category", "priority": "Priority",
                "responsible_function": "Responsible function", "owner": "Owner", "deadline": "Deadline",
-               "terms": "Limits", "notes": "Notes",
+               "terms": "Limits", "fulfils": "Fulfils", "notes": "Notes",
                "deadline_days": "Days after commencement", "deadline_day_kind": "counted in"}
 
 
