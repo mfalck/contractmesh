@@ -809,5 +809,8 @@
  "There is no such decision for that supplier.": "Der er ingen sådan beslutning for den leverandør.",
  "The value of a limit is a number, 0 or more.": "En grænse er et tal på 0 eller mere.",
  "A limit in per cent is at most 100.": "En grænse i procent er højst 100.",
+ "the limit {} is not read, and none of the row's limits are: write it as 'Notice of an incident: at most 4 hours'": "grænsen {} læses ikke, og det gør ingen af rækkens grænser: skriv den som 'Besked om en hændelse: højst 4 timer'",
+ "the limits are left out: {}": "fristerne og niveauerne udelades: {!}",
+ "the wording changes and its limits do not: they are not compared until someone has saved them again": "ordlyden ændres, men ikke dens frister og niveauer: de sammenlignes ikke, før nogen har gemt dem igen",
  "There are two limits for {}: give each its own name.": "Der er to grænser for {}: giv dem hver sit navn."
 }

@@ -92,6 +92,64 @@ def test_an_unclear_deadline_is_kept_as_written_and_no_date_is_made(cm, project,
     assert apply(cm, row)["same"] == 1
 
 
+LIMITS_HEADER = ["Krav nr.", "Kravtekst", "Frister og niveauer"]
+
+
+def limits(text):
+    return imp.read(book(["1", "Text", text], header=LIMITS_HEADER)).rows[0]
+
+
+@pytest.mark.parametrize("written, comparison, value, unit", [
+    ("højst 4 timer", "AT_MOST", 4, "HOURS"), ("At most 4 hours.", "AT_MOST", 4, "HOURS"),
+    ("mindst 99,95 %", "AT_LEAST", 99.95, "PERCENT"), (">= 99.999%", "AT_LEAST", 99.999, "PERCENT"),
+    ("maks. 10 arbejdsdage", "AT_MOST", 10, "WORKING_DAYS"), ("within 30 minutes", "AT_MOST", 30, "MINUTES"),
+    ("inden for 1 døgn", "AT_MOST", 1, "DAYS"), ("min. 1,5 år", "AT_LEAST", 1.5, "YEARS"),
+    ("max 2 weeks", "AT_MOST", 2, "WEEKS"), ("no less than 0.125 months", "AT_LEAST", 0.125, "MONTHS"),
+])
+def test_a_clear_limit_is_read(written, comparison, value, unit):
+    row = limits(f"RTO: løn: {written}")
+    assert row.warnings == []
+    assert row.values["terms"] == [{"what": "RTO: løn", "comparison": comparison, "value": value, "unit": unit}]
+
+
+@pytest.mark.parametrize("written", [
+    "4 timer", "Varsel: 60 dage", "Varsel: senest 60 dage", "Varsel: mindst 60 dage før", "Varsel: højst 1.500 timer",
+    "Varsel: højst 4", "højst 4 timer", ": højst 4 timer", "Varsel: højst fire timer", "Varsel: højst -4 timer", 4])
+def test_an_unclear_limit_is_said_and_takes_the_others_with_it(written):
+    row = limits(f"Backup: højst 1 dag\n{written}")
+    assert "terms" not in row.values and "is not read" in row.warnings[0]
+
+
+@pytest.mark.parametrize("written, said", [("A: højst 1 dag; a: højst 2 dage", "two limits"), ("A: højst 101 %", "100"),
+                                           ("A" * 121 + ": højst 1 dag", "120")])
+def test_limits_that_cannot_be_stored_are_said(written, said):
+    row = limits(written)
+    assert "terms" not in row.values and "are left out" in row.warnings[0] and said in row.warnings[0]
+
+
+def test_limits_are_stored_with_the_wording_they_stand_beside(cm, project):
+    def run(text, written, **kw):
+        sheet = imp.read(book(["1", text, written], header=LIMITS_HEADER))
+        return imp.plan(cm, "OUT-1", sheet, source="B")[0], imp.apply(cm, "OUT-1", sheet, source="B", **kw)
+
+    def here():
+        r = by_key(cm)["1"]
+        q = r["requirement"]
+        return [(t["what"], t["value"]) for t in q.terms], q.terms_version, r["version"].number
+    run("First", "Notice: at most 4 hours; Backup: at most 1 day")
+    assert here() == ([("Notice", 4), ("Backup", 1)], 1, 1)
+    assert run("First", "Backup: at most 1 day\nNotice: at most 4 hours")[1]["same"] == 1      # another order
+    assert run("First", None)[1]["same"] == 1 and run("First", "as agreed")[1]["same"] == 1    # nothing is removed
+    update = {"update": True, "reason": "New edition"}
+    item, _ = run("Second", "Notice: at most 2 hours", **update)
+    assert set(item.changes) == {"text", "terms"} and item.warnings == [] and here() == ([("Notice", 2)], 2, 2)
+    for written in ("Notice: at most 2 hours", None):                 # perhaps nobody looked: a person must say so
+        item, _ = run(f"Third {written}", written, **update)
+        assert "terms" not in item.changes and "do not" in item.warnings[0] and here()[1] == 2
+    run("Third None", "Notice: at most 3 hours", **update)
+    assert here() == ([("Notice", 3)], 4, 4)
+
+
 def test_numbers_that_excel_has_changed_are_said(cm, project):
     a, b, c = plan(cm, [4.1, "A", "Text a"], [dt.datetime(2026, 2, 4), "B", "Text b"], [7, "C", "Text c"])
     assert a.key == "4.1" and "4.10 reads as 4.1" in a.warnings[0]
@@ -203,5 +261,9 @@ def test_the_command_line(cm, project, database_url, tmp_path, monkeypatch, caps
     assert "note: the deadline 'snarest'" in shown.out
     assert "Nothing written" in shown.err and cm.count(models.Requirement) == 0
     assert cli.main([*command, "--apply"]) == 0 and cm.count(models.Requirement) == 2
+    file.write_bytes(book(["SEC-1", BACKUP[2], "Loss of data: at most 1 day"], header=LIMITS_HEADER))
+    capsys.readouterr()
+    assert cli.main(command) == 0
+    assert "terms: (nothing)  ->  Loss of data: at most 1 days" in capsys.readouterr().out
     assert cli.main([*command, "--column", "text"]) == 1
     assert "FIELD=HEADER" in capsys.readouterr().err

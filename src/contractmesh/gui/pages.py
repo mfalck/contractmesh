@@ -616,13 +616,17 @@ class ImportPage(Page):
                     wording(tr("Now: {value}", value=self.shown(f, new)))]
         if not item.changes and item.fields.get("text"):
             out += [heading(tr("Wording")), wording(item.fields["text"])]
+            if item.fields.get("terms"):
+                out += [heading(tr(dialogs.FIELD_NAMES["terms"])), wording(self.shown("terms", item.fields["terms"]))]
         self.detail.setHtml("".join(out))
 
     @staticmethod
     def shown(f: str, value: Any) -> str:
         names = {"kind": KIND, "priority": PRIORITY, "deadline_day_kind": DAYS}.get(f)
-        if value is None:
+        if value is None or value == []:
             return tr("nothing")
+        if f == "terms":
+            return "\n".join(f"{t['what']}: {limit_text(t)}" for t in value)
         return tr(names[value]) if names else str(value)
 
     def counts(self) -> Dict[str, int]:

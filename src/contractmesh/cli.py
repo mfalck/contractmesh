@@ -189,6 +189,7 @@ def _short(value: Any, longest: int = 70) -> str:
 def _import_requirements(cm: ContractMesh, args: argparse.Namespace) -> int:
     """Shows what a workbook would do to the project's requirements, and does it with --apply."""
     from . import import_requirements as imp
+    from . import terms
     if any("=" not in c for c in args.column):
         raise ValueError("--column is FIELD=HEADER, e.g. --column text=Kravtekst")
     if isinstance(sys.stdout, io.TextIOWrapper):
@@ -210,6 +211,8 @@ def _import_requirements(cm: ContractMesh, args: argparse.Namespace) -> int:
         if i.action != "same" or i.warnings:
             print(f"{i.action:<7} row {i.row:<5} {i.key:<14} {_short(i.title)}")
         for f, (old, new) in i.changes.items():
+            if f == "terms":
+                old, new = (", ".join(f"{t['what']}: {terms.say(t)}" for t in x or []) or None for x in (old, new))
             print(f"          {f}: {_short(old)}  ->  {_short(new)}")
         for p in i.problems:
             print(f"          {p}")

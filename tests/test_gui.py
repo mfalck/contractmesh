@@ -318,6 +318,19 @@ def test_a_workbook_is_shown_and_then_stored(page, cm, tmp_path, said):
     assert not page.store_button.isEnabled() and said == []
 
 
+def test_limits_from_a_workbook_are_shown_before_and_after(page, cm, tmp_path, said):
+    from test_import_requirements import LIMITS_HEADER
+    page.source.setText("Bilag 7")
+    opened(page, tmp_path, book(["1", "Text", "Notice: højst 4 timer"], header=LIMITS_HEADER))
+    page.table.choose(2)
+    assert "Notice: at most 4 hours" in page.detail.toPlainText()
+    page.store_button.click()
+    opened(page, tmp_path, book(["1", "Text", "Notice: højst 2 timer"], header=LIMITS_HEADER))
+    page.table.choose(2)
+    shown = page.detail.toPlainText()
+    assert "Before: Notice: at most 4 hours" in shown and "Now: Notice: at most 2 hours" in shown and said == []
+
+
 def test_changes_need_a_tick_and_a_reason_and_bad_rows_a_tick(page, cm, tmp_path, said):
     imp.apply(cm, "OUT-1", imp.read(book(BACKUP)), source="Bilag 7")
     opened(page, tmp_path, book(["SEC-1", "Backup", "Backup hver time."], [None, "x", "No number"]))
