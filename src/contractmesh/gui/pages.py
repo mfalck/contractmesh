@@ -618,6 +618,8 @@ class ImportPage(Page):
             out += [heading(tr("Wording")), wording(item.fields["text"])]
             if item.fields.get("terms"):
                 out += [heading(tr(dialogs.FIELD_NAMES["terms"])), wording(self.shown("terms", item.fields["terms"]))]
+            if item.links:
+                out += [heading(tr(dialogs.FIELD_NAMES["fulfils"])), wording(self.shown("fulfils", item.links))]
         self.detail.setHtml("".join(out))
 
     @staticmethod
@@ -625,6 +627,8 @@ class ImportPage(Page):
         names = {"kind": KIND, "priority": PRIORITY, "deadline_day_kind": DAYS}.get(f)
         if value is None or value == []:
             return tr("nothing")
+        if f == "fulfils":
+            return ", ".join(value)
         if f == "terms":
             return "\n".join(f"{t['what']}: {limit_text(t)}" for t in value)
         return tr(names[value]) if names else str(value)
@@ -659,8 +663,8 @@ class ImportPage(Page):
             self.skip_errors.setChecked(False)
             self.changed.emit()
             self.preview()
-            self.summary.setText(tr("Stored: {created} new, {changed} changed, {new_versions} with a new wording. "
-                                    "{left_out} rows were left out.", **result))
+            self.summary.setText(tr("Stored: {created} new, {changed} changed, {new_versions} with a new wording, "
+                                    "{linked} links. {left_out} rows were left out.", **result))
 
 
 PAGES: Tuple[Tuple[str, Callable[[ContractMesh], Page]], ...] = (

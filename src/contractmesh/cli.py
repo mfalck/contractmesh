@@ -213,7 +213,11 @@ def _import_requirements(cm: ContractMesh, args: argparse.Namespace) -> int:
         for f, (old, new) in i.changes.items():
             if f == "terms":
                 old, new = (", ".join(f"{t['what']}: {terms.say(t)}" for t in x or []) or None for x in (old, new))
+            if f == "fulfils":
+                old, new = (", ".join(x) if x else None for x in (old, new))
             print(f"          {f}: {_short(old)}  ->  {_short(new)}")
+        if i.links and i.action == "create":
+            print(f"          fulfils: {', '.join(i.links)}")
         for p in i.problems:
             print(f"          {p}")
         for w in i.warnings:

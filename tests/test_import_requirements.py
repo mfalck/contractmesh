@@ -60,8 +60,8 @@ def test_a_plan_writes_nothing_and_apply_stores_with_the_source(cm, project):
     event = next(e for e in cm.audit_log() if e["action"] == "IMPORT")
     assert event["changes"]["file"] == "krav.xlsx" and len(event["changes"]["sha256"]) == 64
     assert cm.verify_audit()["ok"]
-    assert apply(cm, BACKUP) == {"created": 0, "changed": 0, "new_versions": 0, "not_changed": 0, "same": 1,
-                                 "left_out": 0}
+    assert apply(cm, BACKUP) == {"created": 0, "changed": 0, "linked": 0, "new_versions": 0, "not_changed": 0,
+                                 "same": 1, "left_out": 0}
 
 
 @pytest.mark.parametrize("written, date, days, kind", [
@@ -148,6 +148,81 @@ def test_limits_are_stored_with_the_wording_they_stand_beside(cm, project):
         assert "terms" not in item.changes and "do not" in item.warnings[0] and here()[1] == 2
     run("Third None", "Notice: at most 3 hours", **update)
     assert here() == ([("Notice", 3)], 4, 4)
+
+
+LINK_HEADER = ["Krav nr.", "Kravtekst", "Frister og niveauer", "Opfylder krav"]
+
+
+@pytest.fixture
+def two(cm, project):
+    """A customer's contract with requirements, and a subcontractor's without."""
+    ops = cm.create_party(models.Supplier, name="Fjordby")
+    service = cm.create_party(models.Service, name="Payroll", supplier_ids=[ops.id])
+    cm.create_contract("OUT-1", "K-1", "Main", status="ACTIVE")
+    cm.create_contract("OUT-1", "U-1", "Operation", status="ACTIVE", supplier_id=ops.id)
+    sheet = imp.read(book(["6.1", "Within 4 hours", "Notice: at most 4 hours", None], ["6.2", "Plan", None, None],
+                          ["6.10", "Exit", None, None], ["7.10", "Audit", None, None], header=LINK_HEADER))
+    imp.apply(cm, "OUT-1", sheet, source="A", contract="K-1")
+    for r in cm.requirements("OUT-1"):
+        cm.update_requirement(r["requirement"].id, service_ids=[service.id])
+    return cm
+
+
+def under(cm, *rows, contract="U-1", **kw):
+    sheet = imp.read(book(*rows, header=LINK_HEADER))
+    items = imp.plan(cm, "OUT-1", sheet, source="B", contract=contract)
+    return items, imp.apply(cm, "OUT-1", sheet, source="B", contract=contract, **kw)
+
+
+def links(cm):
+    key = {r["requirement"].id: k for k, r in by_key(cm).items()}
+    return {(key[x.from_id], key[x.to_id]) for i in key for x in cm.requirement(i)["links"]}
+
+
+def test_two_contracts_from_excel_are_compared_at_once(two):
+    items, result = under(two, ["U-5.1", "Within 24 hours", "Notice: at most 24 hours", "6.1"],
+                          ["U-5.2", "Plan and exit", None, "6.2, 6.10"])
+    assert [(i.action, i.links, i.warnings) for i in items] == [("create", ["6.1"], []),
+                                                                ("create", ["6.2", "6.10"], [])]
+    assert result["linked"] == 3 and links(two) == {("6.1", "U-5.1"), ("6.2", "U-5.2"), ("6.10", "U-5.2")}
+    supplier, = two.subcontractors("OUT-1")["suppliers"]
+    assert {r["key"]: r["state"] for r in supplier["requirements"]} == {
+        "6.1": "LOOSER", "6.2": "NO_FIGURES", "6.10": "NO_FIGURES", "7.10": "NOT_PASSED_ON"}
+    assert two.verify_audit()["ok"]
+
+
+def test_links_are_added_to_those_that_are_here_and_never_removed(two):
+    row = ["U-5.1", "Within 24 hours", None]
+    under(two, [*row, "6.1"])
+    assert under(two, [*row, "6.1"])[1]["same"] == 1 and under(two, [*row, None])[1]["same"] == 1
+    items, result = under(two, [*row, "6.2"])
+    assert items[0].changes == {"fulfils": (["6.1"], ["6.1", "6.2"])} and result["linked"] == 0      # only when asked
+    assert under(two, [*row, "6.2"], update=True, reason="More")[1]["linked"] == 1
+    assert links(two) == {("6.1", "U-5.1"), ("6.2", "U-5.1")} and by_key(two)["U-5.1"]["version"].number == 1
+    assert under(two, [*row, "6.2; 6.1"])[1]["same"] == 1
+
+
+@pytest.mark.parametrize("written, said", [
+    ("9.9", "not in the project"), ("U-5.1", "fulfil itself"), (7.1, "not in the project"), (6.1, "'6.1' or '6.10'"),
+    (dt.datetime(2026, 1, 6), "a date"), ("6.1-6.2", "not in the project")])
+def test_a_number_that_is_not_certain_is_not_linked_and_it_is_said(two, written, said):
+    items, result = under(two, ["U-5.1", "Text", None, written])
+    assert items[0].links == [] and said in items[0].warnings[0] and (result["created"], result["linked"]) == (1, 0)
+
+
+def test_a_link_outside_a_suppliers_contract_is_said_to_show_nothing(two):
+    for contract in ("K-1", None):
+        items, _ = under(two, [f"X-{contract}", "Text", None, "6.1"], contract=contract)
+        assert items[0].links == ["6.1"] and "choose the subcontractor's contract" in items[0].warnings[0]
+    under(two, ["U-1", "Text", None, None])                       # one that is here keeps its own contract
+    assert under(two, ["U-1", "Text", None, "6.1"], contract=None)[0][0].warnings == []
+
+
+def test_links_within_one_sheet_and_to_rows_that_fail(cm, project):
+    items, result = under(cm, ["U-1", "Theirs", None, "1\n2"], ["1", "Ours", None, None], ["2", "A", None, None],
+                          ["2", "B", None, None], contract=None, skip_errors=True)
+    assert items[0].links == ["1"] and "'2'" in items[0].warnings[0] and result["linked"] == 1
+    assert links(cm) == {("1", "U-1")}
 
 
 def test_numbers_that_excel_has_changed_are_said(cm, project):
