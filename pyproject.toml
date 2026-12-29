@@ -21,7 +21,7 @@ dependencies = [
 
 [project.optional-dependencies]
 gui = ["PySide6-Essentials>=6.6"]
-postgres = ["psycopg[binary]>=3.2"]
+postgres = ["psycopg[binary]>=3.3.11"]
 dev = ["pytest>=8", "ruff>=0.17.8", "mypy>=2.5.0"]
 
 [project.scripts]
