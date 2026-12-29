@@ -24,6 +24,7 @@
 
 ### Added
 
+- **Limits from Excel:** the import reads a column with limits as figures (*Notice: at most 4 hours*), in English and Danish.
 - **Subcontractors:** what the customers require against what each subcontractor has promised. A requirement has its
   limits as figures (*notice of an incident: at most 4 hours*), and the program compares them with those in the contract with
   the subcontractor: looser, the same, with margin, or not possible to say. It also says what is not passed on to a

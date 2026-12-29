@@ -23,7 +23,7 @@ from coremesh.errors import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import models, xlsx
+from . import models, terms, xlsx
 from .models import Contract, Requirement
 from .service import ContractMesh
 
@@ -32,7 +32,7 @@ MAX_ROWS = 10_000
 MAX_HEADER_ROW = 30
 
 FIELDS = ("key", "title", "text", "source", "section", "parent", "kind", "category", "priority",
-          "responsible_function", "owner", "deadline", "notes")
+          "responsible_function", "owner", "deadline", "terms", "notes")
 # Headers that are recognised, compared without case, spaces and punctuation; the first match wins.
 HEADERS: Dict[str, Tuple[str, ...]] = {
     "key": ("requirement id", "requirement no", "requirement number", "requirement key", "req id", "req no", "krav id",
@@ -51,6 +51,8 @@ HEADERS: Dict[str, Tuple[str, ...]] = {
                              "afdeling"),
     "owner": ("owner", "responsible", "requirement owner", "ejer", "ansvarlig", "kravejer"),
     "deadline": ("deadline", "due", "due date", "frist", "tidsfrist", "forfald"),
+    "terms": ("limits", "limits as figures", "service levels", "service level", "sla", "frister og niveauer",
+              "frister og niveauer som tal", "grænser", "servicemål", "serviceniveau", "serviceniveauer"),
     "notes": ("notes", "note", "comment", "comments", "remarks", "noter", "kommentar", "kommentarer", "bemærkning",
               "bemærkninger"),
 }
@@ -66,7 +68,7 @@ PRIORITIES = {"low": "LOW", "lav": "LOW", "medium": "MEDIUM", "middel": "MEDIUM"
               "høj": "HIGH", "critical": "CRITICAL", "kritisk": "CRITICAL"}
 # the fields an import can change on a requirement that is here, beside its wording
 CHANGEABLE = ("title", "kind", "category", "priority", "responsible_function", "owner", "deadline", "deadline_days",
-              "deadline_day_kind", "notes")
+              "deadline_day_kind", "terms", "notes")
 
 _DAYS = re.compile(
     r"^(?P<days>\d{1,4})\s*"
@@ -74,6 +76,31 @@ _DAYS = re.compile(
     r"\s+(?:after|from|efter|fra)\s+(?:the\s+)?(?:contract'?s?\s+)?"
     r"(?:commencement(?: date)?|contract start|kontraktstart|kontraktens ikrafttræden|ikrafttræden|"
     r"ikrafttrædelse|ikrafttrædelsesdatoen)\.?$", re.IGNORECASE)
+# "Notice of an incident: at most 4 hours". Words such as "senest 60 dage" are not here: before or after something, they
+# are opposite limits.
+_COMPARISONS = {"AT_MOST": ("at most", "no more than", "not more than", "maximum", "max.", "max", "up to", "within",
+                            "højst", "højest", "maksimalt", "maksimum", "maks.", "maks", "op til", "inden for",
+                            "<=", "≤"),
+                "AT_LEAST": ("at least", "no less than", "not less than", "minimum", "min.", "min", "mindst",
+                             ">=", "≥")}
+_UNITS = {"MINUTES": ("minutes", "minute", "minutter", "minut", "min"), "HOURS": ("hours", "hour", "timer", "time"),
+          "DAYS": ("calendar days", "calendar day", "days", "day", "kalenderdage", "kalenderdag", "dage", "dag",
+                   "døgn"),
+          "WORKING_DAYS": ("working days", "working day", "business days", "business day", "arbejdsdage", "arbejdsdag",
+                           "hverdage", "hverdag"),
+          "WEEKS": ("weeks", "week", "uger", "uge"),
+          "MONTHS": ("months", "month", "måneder", "måned"),
+          "YEARS": ("years", "year", "år"), "PERCENT": ("%", "per cent", "percent", "procent", "pct.", "pct")}
+_COMPARISON = {word: k for k, words in _COMPARISONS.items() for word in words}
+_UNIT = {word: k for k, words in _UNITS.items() for word in words}
+
+
+def _any(words: Dict[str, str]) -> str:
+    return "|".join(re.escape(w) for w in sorted(words, key=len, reverse=True))
+
+
+_LIMIT = re.compile(rf"^(?P<what>.*\S)\s*:\s*(?P<comparison>{_any(_COMPARISON)})\s*"
+                    rf"(?P<value>\d{{1,9}}(?:[.,]\d{{1,6}})?)\s*(?P<unit>{_any(_UNIT)})\.?$", re.IGNORECASE)
 _DAY_MONTH = re.compile(r"^(\d{1,2})([./-])(\d{1,2})\2(\d{4})$")
 
 
@@ -232,6 +259,8 @@ def _row(number: int, got: Dict[str, Any]) -> Row:
                 row.warnings.append(f"the {f} {_text(got[f])!r} is not known and is left out")
     if "deadline" in got:
         _deadline(row, got["deadline"])
+    if "terms" in got:
+        _terms(row, got["terms"])
     if "key" not in row.values and not row.problems:
         row.problems.append("it has no number")
     for f, limit in LIMITS.items():
@@ -280,6 +309,40 @@ def _deadline(row: Row, value: Any) -> None:
         return
     row.values["deadline_text"] = text
     row.warnings.append(f"the deadline {text!r} is {why}: it is kept in the notes, and no date is set")
+
+
+def _terms(row: Row, value: Any) -> None:
+    """One limit to a line, or with ; between them. All of the cell's limits are read, or none: one that is left out
+    unseen would look like one nobody has promised."""
+    found = []
+    for line in (" ".join(x.split()) for x in re.split(r"[;\n]", _text(value))):
+        if not line:
+            continue
+        term = limit_from_text(line)
+        if term is None:
+            row.warnings.append(f"the limit {line!r} is not read, and none of the row's limits are: write it as "
+                                "'Notice of an incident: at most 4 hours'")
+            return
+        found.append(term)
+    try:
+        row.values["terms"] = terms.check(found)
+    except ValidationError as e:
+        row.warnings.append(f"the limits are left out: {e}")
+
+
+def limit_from_text(text: str) -> Optional[Dict[str, Any]]:
+    """The limit, or None when it is not certain what it says. 1.500 is one thousand five hundred in Danish and
+    one and a half in English, and is not read."""
+    m = _LIMIT.match(text)
+    if m is None:
+        return None
+    unit = _UNIT[m["unit"].lower()]
+    whole, _, part = m["value"].replace(",", ".").partition(".")
+    if len(part) == 3 and unit != "PERCENT" and int(whole):
+        return None
+    value = float(f"{whole}.{part or 0}")
+    return {"what": m["what"], "comparison": _COMPARISON[m["comparison"].lower()],
+            "value": int(value) if value.is_integer() else value, "unit": unit}
 
 
 def date_from_text(text: str) -> Tuple[Optional[dt.date], str]:
@@ -363,6 +426,9 @@ def _item(cm: ContractMesh, s: Session, row: Row, here: Dict[str, Requirement], 
     else:
         item.title = v.get("title") or found.title
         item.changes = _changes(cm, s, found, v, here)
+        if "text" in item.changes and found.terms and "terms" not in item.changes:
+            item.warnings.append("the wording changes and its limits do not: they are not compared until someone has "
+                                 "saved them again")
         item.action = "change" if item.changes else "same"
     if item.problems:
         item.action = "error"
@@ -389,6 +455,8 @@ def _changes(cm: ContractMesh, s: Session, found: Requirement, v: Dict[str, Any]
         new.setdefault("deadline_days", None)
     elif "deadline_days" in new:
         new["deadline"] = None
+    if "terms" in new and _by_what(new["terms"]) == _by_what(found.terms or []):
+        del new["terms"]                                   # only in another order
     for f in CHANGEABLE:
         if f in new and new[f] != getattr(found, f):
             out[f] = (getattr(found, f), new[f])
@@ -397,6 +465,10 @@ def _changes(cm: ContractMesh, s: Session, found: Requirement, v: Dict[str, Any]
         if was != v["parent"]:
             out["parent"] = (was, v["parent"])
     return out
+
+
+def _by_what(limits: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    return {t["what"]: t for t in limits}
 
 
 def _check_parents(items: List[Item], here: Dict[str, Requirement]) -> None:
@@ -483,6 +555,8 @@ def _change(cm: ContractMesh, s: Session, r: Requirement, item: Item, ids: Dict[
     if "text" in item.changes:
         cm._revise(s, r, item.fields["text"], why, None, item.fields.get("section"),
                    item.fields.get("source") or source)
+    if "terms" in item.changes:                        # the sheet has them beside the wording as it now is
+        r.terms_version = cm._current_version(s, r.id).number
 
 
 def _parents_first(items: List[Item]) -> List[Item]:

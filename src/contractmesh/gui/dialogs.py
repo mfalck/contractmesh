@@ -568,7 +568,8 @@ class UnlinkForm(Form):
 FIELD_NAMES = {"key": "Number", "title": "Title", "text": "Wording", "source": "Source", "section": "Section",
                "parent": "Under number", "kind": "Kind", "category": "Category", "priority": "Priority",
                "responsible_function": "Responsible function", "owner": "Owner", "deadline": "Deadline",
-               "notes": "Notes", "deadline_days": "Days after commencement", "deadline_day_kind": "counted in"}
+               "terms": "Limits", "notes": "Notes",
+               "deadline_days": "Days after commencement", "deadline_day_kind": "counted in"}
 
 
 class ColumnsForm(Form):

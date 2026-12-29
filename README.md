@@ -112,10 +112,16 @@ The first command writes nothing: it says which columns were read and which were
 second stores the new requirements, all or none.
 
 - **What it needs:** a row per requirement, with its number and its wording. Title, source, section, parent, category,
-  priority, owner, function, deadline and notes are read when they are there. English and Danish headers are recognised;
+  priority, owner, function, deadline, limits and notes are read when they are there. English and Danish headers are recognised;
   name others by hand: `--column "text=Our wording"`.
 - **Not guessed:** "30 days after commencement" is a deadline, and "as agreed" is not: it is kept in the notes, and the
   row is marked. `03/04/2026` can be two dates and is not read.
+- **Limits as figures:** a column *Limits* or *Frister og niveauer*, with a limit to a line, or `;` between them:
+  `Notice of an incident: at most 4 hours`, `Oppetid: mindst 99,9 %`. Use the same name in the subcontractor's
+  requirements, or they are not compared. The unit is minutes, hours, days, working days, weeks, months, years or %. If
+  one of a row's limits is unclear, none of them is read, and the row is marked. *Latest 60 days* is unclear: it can
+  mean 60 days before or after. When the wording changes and the limits do not, someone must save them again on the
+  requirement before they are compared.
 - **Numbers:** format the number column as text in Excel. As a number, 4.10 is read as 4.1, and Excel can make 4.2 a date.
 - **A new edition of the workbook** shows what changed. `--apply --update --reason "Version 1.3"` stores it: a new wording
   is a new version, and what was assessed on the earlier one is flagged for review. An empty cell changes nothing, and a
