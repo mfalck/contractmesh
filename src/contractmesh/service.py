@@ -20,7 +20,7 @@ from coremesh.sso import SessionStore
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from . import assurance, audit_rows, db, deadlines, models, project_data
+from . import assurance, audit_rows, db, deadlines, models, project_data, subcontractors, terms
 from . import backup as backups
 from .models import (
     Activity,
@@ -422,7 +422,7 @@ class ContractMesh:
 
     REQUIREMENT_FIELDS = ("title", "contract_id", "parent_id", "kind", "category", "priority", "responsible_function",
                           "owner", "deadline", "deadline_days", "deadline_day_kind", "service_ids", "supplier_ids",
-                          "last_reviewed", "notes")
+                          "last_reviewed", "notes", "terms")
 
     def create_requirement(self, project: str, key: str, title: str, text: str, *,
                            source_version_id: Optional[str] = None,
@@ -442,6 +442,8 @@ class ContractMesh:
         self._check_requirement(s, r)
         self._new(s, r)
         self._version(s, r, 1, text, source_version_id, source_section, source_reference, None)
+        if r.terms:
+            r.terms_version = 1
         return r
 
     def _version(self, s: Session, r: Requirement, number: int, text: str, source_version_id: Optional[str],
@@ -458,6 +460,7 @@ class ContractMesh:
 
     def _check_requirement(self, s: Session, r: Requirement) -> None:
         one_of(r.kind, models.REQUIREMENT_KINDS, "The kind")
+        r.terms = terms.check(r.terms)
         if r.contract_id and self.get(s, Contract, r.contract_id).project_id != r.project_id:
             raise ValidationError("The contract belongs to another project.")
         if r.deadline_days is not None and r.deadline_days < 0:
@@ -481,6 +484,8 @@ class ContractMesh:
             r = self.get(s, Requirement, requirement_id)
             self._apply(r, fields, self.REQUIREMENT_FIELDS)
             self._check_requirement(s, r)
+            if "terms" in fields:                      # whoever writes the figures has read the current wording
+                r.terms_version = self._current_version(s, r.id).number if r.terms else None
             return r
 
     def revise_requirement(self, requirement_id: str, text: str, reason: str, *,
@@ -602,6 +607,38 @@ class ContractMesh:
     def unlink_requirements(self, link_id: str) -> None:
         with self.write() as s:
             s.delete(self.get(s, RequirementLink, link_id))
+
+    def need_not_pass_on(self, requirement_id: str, supplier_id: str, reason: str, decided_by: str) -> Requirement:
+        """A person's decision that a requirement concerns us only, and not this subcontractor."""
+        if not (reason or "").strip():
+            raise ValidationError("Say why the requirement need not be passed on.")
+        if not (decided_by or "").strip():
+            raise ValidationError("Say who decided it.")
+        with self.write(reason) as s:
+            r = self.get(s, Requirement, requirement_id)
+            self.get(s, Supplier, supplier_id)
+            r.not_passed_on = [x for x in r.not_passed_on or [] if x["supplier_id"] != supplier_id] + [
+                {"supplier_id": supplier_id, "reason": reason.strip(), "decided_by": decided_by.strip(),
+                 "decided_on": today().isoformat()}]
+            return r
+
+    def must_pass_on(self, requirement_id: str, supplier_id: str, reason: Optional[str] = None) -> Requirement:
+        """Takes the decision above back. The audit log keeps it."""
+        with self.write(reason) as s:
+            r = self.get(s, Requirement, requirement_id)
+            left = [x for x in r.not_passed_on or [] if x["supplier_id"] != supplier_id]
+            if len(left) == len(r.not_passed_on or []):
+                raise ValidationError("There is no such decision for that supplier.")
+            r.not_passed_on = left
+            return r
+
+    def subcontractors(self, project: str) -> Dict[str, Any]:
+        """Per supplier in the project: what is passed on to it, and whether its limits are enough for ours."""
+        rows = self.requirements(project)
+        with self.read() as s:
+            return subcontractors.overview(s, self._project(s, project).id,
+                                           {r["requirement"].id: r["version"].number for r in rows},
+                                           {r["requirement"].id: r["applicability"] for r in rows}, today())
 
     def add_note(self, requirement_id: str, text: str, kind: str = "INTERPRETATION",
                  statement: str = "JUDGEMENT") -> RequirementNote:
@@ -1397,6 +1434,14 @@ class ContractMesh:
                       for x in s.scalars(select(Supplier).order_by(Supplier.name))
                       if x.id in used and x.id in ends and x.contract_end and x.contract_end != ends[x.id]]
         marks = [] if filtered else self.milestones(project)       # a milestone is the project's
+        chain = self.subcontractors(project)["suppliers"]
+
+        def towards(state: str) -> List[Dict[str, Any]]:
+            return [{"id": r["id"], "key": r["key"], "title": r["title"], "href": f"{API}/requirements/{r['id']}",
+                     "supplier": x["supplier"]["name"], "comparisons": r["comparisons"],
+                     "why": [*(subcontractors.said(c) for c in r["comparisons"]
+                               if c["result"] in subcontractors.OF_NOTE), *r["why"]]}
+                    for x in chain for r in x["requirements"] if r["state"] == state and r["id"] in ids]
         return {
             "requirements": len(reqs), **by,
             "without_owner": [brief(r) for r in reqs if not r["requirement"].owner],
@@ -1406,6 +1451,14 @@ class ContractMesh:
             "source_superseded": [brief(r, why=f"the newest version is {r['newer_source']}") for r in relevant
                                   if r["newer_source"]],
             "supplier_dates_differ": differ,
+            "subcontractor_looser": towards("LOOSER"),
+            "subcontractor_unclear": towards("UNCLEAR"),
+            "not_passed_on": towards("NOT_PASSED_ON"),
+            "subcontractor_ends_first": [] if filtered else [
+                {"id": x["supplier"]["id"], "name": x["supplier"]["name"], "until": x["until"],
+                 "href": f"{API}/suppliers/{x['supplier']['id']}",
+                 "why": [f"{c['key']} is until {c['until']}" if c["until"] else f"{c['key']} has no end date"
+                         for c in x["ends_before"]]} for x in chain if x["ends_before"]],
             "to_review": [brief(r, why=r["needs_review"]) for r in reqs if r["needs_review"]],
             "reviews_overdue": [brief(r, review_by=r["assessment"].review_by) for r in reqs if r["assessment"]
                                 and r["assessment"].review_by and r["assessment"].review_by < on],

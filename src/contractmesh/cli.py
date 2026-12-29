@@ -24,7 +24,7 @@ from coremesh.files import read_at_most, write_private
 from coremesh.http.host_check import is_local
 from coremesh.urls import without_password
 
-from . import __version__, adapters, db, models
+from . import __version__, adapters, db, models, subcontractors, terms
 from .api import as_dict, create_app, csv_text
 from .service import ContractMesh
 
@@ -148,6 +148,8 @@ def build_parser() -> argparse.ArgumentParser:
     ri.add_argument("--reason", help="why they change, kept with each new version")
     ri.add_argument("--skip-errors", action="store_true", help="import the rest when some rows cannot be used")
 
+    chain = sub.add_parser("subcontractors", help="what is passed on to each subcontractor, and whether it is enough")
+    chain.add_argument("project")
     dash = sub.add_parser("dashboard")
     dash.add_argument("project")
     dash.add_argument("--contract", help="only this contract's requirements")
@@ -304,6 +306,19 @@ def _run(args: argparse.Namespace) -> int:
             return _import_requirements(cm, args)
         else:
             _print(cm.requirement(args.requirement_id))
+        return 0
+    if args.command == "subcontractors":
+        found = cm.subcontractors(args.project)
+        for x in found["suppliers"]:
+            print(f"{x['supplier']['name']}  (contract until {x['until']})" if x["until"] else
+                  f"{x['supplier']['name']}  ({'no end date' if x['in_force'] else 'no contract in force'})")
+            for r in sorted(x["requirements"], key=lambda r: subcontractors.STATES.index(r["state"])):
+                print(f"  {r['state']:<14} {r['key']:<14} {_short(r['title'])}")
+                for line in [*(subcontractors.said(c) for c in r["comparisons"] if c["result"] != terms.MEETS),
+                             *r["why"]]:
+                    print(f"                 {line}")
+        if found["not_known_whom_it_concerns"]:
+            print(f"{len(found['not_known_whom_it_concerns'])} requirements name neither a service nor a supplier")
         return 0
     if args.command == "dashboard":
         _print(cm.dashboard(args.project, args.days, contract=args.contract, compliance=args.compliance,

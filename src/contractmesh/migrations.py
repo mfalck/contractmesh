@@ -33,7 +33,7 @@ from . import models
 
 log = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 BASELINE = 1            # the schema of 0.1.0, which did not record a version
 META = Table("contractmesh_meta", MetaData(), Column("key", String(64), primary_key=True),
              Column("value", String(255)))
@@ -88,8 +88,16 @@ def _4_activity_decisions(conn: Connection) -> None:
     add_column(conn, "activities", "done_account")
 
 
+def _5_limits(conn: Connection) -> None:
+    """Version 5: a requirement has its limits as figures, and the suppliers it need not be passed on to."""
+    add_column(conn, "requirements", "terms", [])
+    add_column(conn, "requirements", "terms_version")
+    add_column(conn, "requirements", "not_passed_on", [])
+
+
 MIGRATIONS: Dict[int, Callable[[Connection], None]] = {
-    2: _2_long_locations, 3: _3_evidence_history, 4: _4_activity_decisions}
+    2: _2_long_locations, 3: _3_evidence_history, 4: _4_activity_decisions,
+    5: _5_limits}
 
 
 def version(conn: Connection) -> Optional[int]:

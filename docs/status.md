@@ -36,6 +36,7 @@ the specification, control assurance, is in [AssuranceMesh](https://github.com/m
 | CM-007 project configuration | `settings` is kept but nothing reads it; commencement date and holidays are used |
 | RM-003 control information to RiskMesh | Kept with the request and sent with it; RiskMesh records it with the run (not with a RiskMesh before 1.1) |
 | CA-016, EV-010 history of an implementation and of evidence reviews | Done: `test_evidence_history.py`; an implementation's in AssuranceMesh, `test_implementation_history.py` |
+| Requirements passed on to subcontractors, and their limits compared with ours | *Subcontractors* page, `contractmesh subcontractors`, `GET /projects/{project}/subcontractors`. Limits are written as figures by hand; the import from Excel does not read them |
 | CA-054 finding linked to remediation | Through a gap here that refers to the finding |
 | Assessment assumptions as a field | Written in the rationale or limitations |
 | SEC-006 TLS | By a proxy in front, set up as in [security.md](security.md#tls-a-proxy-in-front-of-serve); not tried with a real certificate |

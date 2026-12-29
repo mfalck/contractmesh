@@ -24,6 +24,12 @@
 
 ### Added
 
+- **Subcontractors:** what the customers require against what each subcontractor has promised. A requirement has its
+  limits as figures (*notice of an incident: at most 4 hours*), and the program compares them with those in the contract with
+  the subcontractor: looser, the same, with margin, or not possible to say. It also says what is not passed on to a
+  subcontractor it concerns, until someone says why it need not be, and when their contract ends before the customer's. On the
+  new *Subcontractors* page, in *Needs attention*, with `contractmesh subcontractors <project>`, and over the API
+  (`GET /projects/{project}/subcontractors`). The database becomes schema version 5.
 - Suppliers with their exit plans, services, customers and agreements are kept in the desktop program, on the page
   *Suppliers and customers*. Before, they could only be recorded over the API or moved from RiskMesh.
 - An activity says who did it, and someone else must verify it: the name that did it is refused, and with a login the

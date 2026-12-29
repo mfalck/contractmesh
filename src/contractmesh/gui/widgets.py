@@ -62,6 +62,9 @@ CONTROL_CONCLUSION = {"NOT_ASSESSED": "Not assessed", "EFFECTIVE": "Effective",
 OBJECTIVE_CONCLUSION = {"NOT_ASSESSED": "Not assessed", "MET": "Met", "PARTIALLY_MET": "Partly met",
                         "NOT_MET": "Not met", "INSUFFICIENT_EVIDENCE": "Not enough evidence"}
 COMPARISON = {"AT_LEAST": "At least", "AT_MOST": "At most"}
+LIMIT = {"AT_MOST": "at most", "AT_LEAST": "at least"}
+UNIT = {"HOURS": "hours", "MINUTES": "minutes", "DAYS": "days", "WORKING_DAYS": "working days", "WEEKS": "weeks",
+        "MONTHS": "months", "YEARS": "years", "PERCENT": "%"}
 # how a requirement is linked to another, as said on the first and on the other
 LINK = {"DEPENDS_ON": "Depends on", "REFINES": "Refines", "CONFLICTS_WITH": "Conflicts with",
         "DUPLICATES": "Says the same as"}

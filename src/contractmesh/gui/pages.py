@@ -24,11 +24,13 @@ from PySide6.QtWidgets import (
 from .. import import_requirements as imp
 from ..assurance import OBJECTIVE, attention
 from ..service import ContractMesh
+from ..subcontractors import OF_NOTE
 from . import dialogs, records, risks
 from .base import Page, browser, heading, noted, wording
 from .evidence import EvidencePage
 from .i18n import tr, tr_message
 from .parties import PartiesPage
+from .subcontractors import SubcontractorsPage, comparison_text, limit_text
 from .widgets import (
     APPLICABILITY,
     COLOUR,
@@ -195,7 +197,10 @@ class RequirementsPage(Page):
             (tr("Source"), " · ".join(x for x in (v.source_reference, v.source_section) if x)),
             (tr("Kind"), tr(KIND[r.kind])), (tr("Under number"), parent), (tr("Category"), r.category),
             (tr("Responsible function"), r.responsible_function),
-            (tr("Deadline"), " · ".join(str(x) for x in (row["deadline"], days) if x)), (tr("Notes"), r.notes)])]
+            (tr("Deadline"), " · ".join(str(x) for x in (row["deadline"], days) if x)),
+            *((t["what"], limit_text(t)) for t in r.terms or []), (tr("Notes"), r.notes)])]
+        if r.terms and r.terms_version != v.number:
+            out.append(noted(tr("The figures are from an earlier wording. Read them again under Edit."), "#b45309"))
         a = d["applicability"][-1] if d["applicability"] else None
         out += [heading(tr("Does it apply?")), noted(tr(APPLICABILITY[row["applicability"]]), "#111827")]
         if a:
@@ -329,6 +334,10 @@ ATTENTION: Tuple[Tuple[str, str, str, bool], ...] = (
     ("evidence_expiring", "Evidence expires soon", "expires", False),
     ("to_review", "Something it rests on changed", "", False),
     ("source_superseded", "From an earlier version of the document", "", False),
+    ("subcontractor_looser", "Subcontractor's limit looser than ours", "", True),
+    ("not_passed_on", "Not passed on to the subcontractor", "", False),
+    ("subcontractor_unclear", "Subcontractor's limit cannot be compared", "", False),
+    ("subcontractor_ends_first", "Subcontractor's contract ends first", "until", False),
     ("supplier_dates_differ", "Two end dates for the same supplier", "", False),
     ("assessed_on_an_older_version", "Concluded on an earlier wording", "", False),
     ("concluded_on_weak_evidence", "Concluded on weak evidence", "", False),
@@ -422,6 +431,9 @@ class AttentionPage(Page):
         if "evidence" in x:
             return ", ".join(sorted({tr(EVIDENCE[state]) for state in x["evidence"].values()}))
         why = x.get("why") or ""
+        if "comparisons" in x:                          # a requirement and a subcontractor
+            said = [comparison_text(c) for c in x["comparisons"] if c["result"] in OF_NOTE]
+            return "; ".join([x["supplier"], *said, *(tr_message(w) for w in why[len(said):])])
         if "/activities/" in x.get("href", ""):         # someone's own words
             return str(why)
         if x.get("requirements"):
@@ -650,7 +662,8 @@ class ImportPage(Page):
 PAGES: Tuple[Tuple[str, Callable[[ContractMesh], Page]], ...] = (
     ("Needs attention", AttentionPage), ("Requirements", RequirementsPage), ("Contracts", records.ContractsPage),
     ("Gaps", records.GapsPage), ("Plan", records.PlanPage), ("From Excel", ImportPage),
-    ("Risk analysis", risks.AnalysisPage), ("Evidence", EvidencePage), ("Suppliers and customers", PartiesPage))
+    ("Risk analysis", risks.AnalysisPage), ("Evidence", EvidencePage), ("Suppliers and customers", PartiesPage),
+    ("Subcontractors", SubcontractorsPage))
 
 # where a record is opened: the page's place in PAGES
 OPENS = {"requirement": 1, "contract": 2, "gap": 3, "milestone": 4, "activity": 4}

@@ -205,6 +205,10 @@ class Requirement(Audited, Base):
     supplier_ids: Mapped[List[str]] = mapped_column(default=list)
     last_reviewed: Mapped[Optional[dt.date]] = mapped_column(Date)
     notes: Mapped[Optional[str]] = mapped_column(Text)
+    terms: Mapped[List[Dict[str, Any]]] = mapped_column(default=list)     # its limits as figures: see terms.py
+    terms_version: Mapped[Optional[int]] = mapped_column(Integer)         # the version they were read from
+    # suppliers it need not be passed on to: {supplier_id, reason, decided_by, decided_on}
+    not_passed_on: Mapped[List[Dict[str, Any]]] = mapped_column(default=list)
 
 
 class RequirementVersion(Audited, Base):

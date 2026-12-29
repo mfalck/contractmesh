@@ -227,6 +227,25 @@ def create_app(cm: ContractMesh, *, open_without_token: bool = False, allowed_ho
         b = dict(body)
         return as_dict(cm.link_requirements(requirement_id, _pop(b, "to_id"), **b))
 
+    @v1.get("/projects/{project}/subcontractors")
+    @needs("viewer")
+    def subcontractors(project: str) -> Any:
+        """Per supplier: the requirements that concern it, whether they are passed on, and whether its limits are
+        enough for ours."""
+        return as_dict(cm.subcontractors(project))
+
+    @v1.post("/requirements/{requirement_id}/not-passed-on")
+    @needs("editor")
+    def need_not_pass_on(requirement_id: str, body: Dict[str, Any] = Body(...)) -> Any:
+        b = dict(body)
+        return as_dict(cm.need_not_pass_on(requirement_id, _pop(b, "supplier_id"), _pop(b, "reason"),
+                                           _pop(b, "decided_by"), **b))
+
+    @v1.delete("/requirements/{requirement_id}/not-passed-on/{supplier_id}")
+    @needs("editor")
+    def must_pass_on(requirement_id: str, supplier_id: str) -> Any:
+        return as_dict(cm.must_pass_on(requirement_id, supplier_id, cm.caller.reason))
+
     @v1.post("/requirements/{requirement_id}/notes", status_code=201)
     @needs("editor")
     def add_note(requirement_id: str, body: Dict[str, Any] = Body(...)) -> Any:
