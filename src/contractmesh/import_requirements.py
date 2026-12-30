@@ -30,6 +30,7 @@ from .service import ContractMesh
 MAX_BYTES = 20_000_000
 MAX_ROWS = 10_000
 MAX_HEADER_ROW = 30
+MAX_IN_CELL = 100                 # numbers or limits in one cell: a text can be shared by every row
 
 FIELDS = ("key", "title", "text", "source", "section", "parent", "kind", "category", "priority",
           "responsible_function", "owner", "deadline", "terms", "fulfils", "notes")
@@ -325,7 +326,10 @@ def _fulfils(row: Row, value: Any) -> None:
         row.warnings.append(f"Excel has made the number it fulfils a date ({_text(value)}), and it is not linked: "
                             "format the column as text and write it again")
         return
-    keys = [" ".join(x.split()) for x in re.split(r"[;,\n]", _text(value))]
+    keys = [" ".join(x.split()) for x in re.split(r"[;,\n]", _text(value), maxsplit=MAX_IN_CELL)]
+    if len(keys) > MAX_IN_CELL:
+        row.warnings.append(f"it is not linked: the cell has more than {MAX_IN_CELL} numbers")
+        return
     row.values["fulfils"] = [k for k in dict.fromkeys(keys) if k]
     row.as_number = isinstance(value, float) and not value.is_integer()
 
@@ -334,7 +338,11 @@ def _terms(row: Row, value: Any) -> None:
     """One limit to a line, or with ; between them. All of the cell's limits are read, or none: one that is left out
     unseen would look like one nobody has promised."""
     found = []
-    for line in (" ".join(x.split()) for x in re.split(r"[;\n]", _text(value))):
+    lines = re.split(r"[;\n]", _text(value), maxsplit=MAX_IN_CELL)
+    if len(lines) > MAX_IN_CELL:
+        row.warnings.append(f"the limits are left out: the cell has more than {MAX_IN_CELL}")
+        return
+    for line in (" ".join(x.split()) for x in lines):
         if not line:
             continue
         term = limit_from_text(line)

@@ -35,7 +35,9 @@ def _client(base_url: str, token: Optional[str], what: str) -> Any:
     headers = {"Accept": "application/json", "User-Agent": "ContractMesh"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
-    return httpx.Client(base_url=base_url.rstrip("/"), headers=headers, timeout=TIMEOUT, follow_redirects=False)
+    # http is only to this computer: then no proxy is used, which would be given the token in clear text
+    return httpx.Client(base_url=base_url.rstrip("/"), headers=headers, timeout=TIMEOUT, follow_redirects=False,
+                        trust_env=not base_url.strip().lower().startswith("http:"))
 
 
 def _get(client: Any, path: str, **kwargs: Any) -> Any:
