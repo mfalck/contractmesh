@@ -342,3 +342,10 @@ def test_the_command_line(cm, project, database_url, tmp_path, monkeypatch, caps
     assert "terms: (nothing)  ->  Loss of data: at most 1 days" in capsys.readouterr().out
     assert cli.main([*command, "--column", "text"]) == 1
     assert "FIELD=HEADER" in capsys.readouterr().err
+
+
+def test_a_cell_with_very_many_numbers_or_limits_is_not_used():
+    row = imp.Row(1)
+    imp._fulfils(row, ";".join(str(n) for n in range(5000)))
+    imp._terms(row, ";".join(f"Limit {n}: at most 4 hours" for n in range(5000)))
+    assert row.values == {} and len(row.warnings) == 2

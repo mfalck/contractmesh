@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Security
+
+- Calls to the other programs on this computer never go through a proxy that is set for the network.
+- A cell in the Excel import can have at most 100 numbers or limits.
+
 ### Corrected
 
 - A text in a CSV file cannot become a formula in a spreadsheet that separates with `;`, as Danish Excel does (CoreMesh
