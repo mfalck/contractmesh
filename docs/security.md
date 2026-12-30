@@ -11,11 +11,28 @@
 | A restored backup makes a revoked token valid | Every token is revoked by a restore | New tokens must be made |
 | A damaged or altered backup is restored | It is checked first, and what was there is kept beside the database | |
 | Injection | SQLAlchemy with bound values; unknown fields are refused; CSV cells are not run as formulas | |
+| A stolen token gives access to every customer | Tokens expire and can be revoked | A token or session has a role, but is not limited to a project: any of them can read every project in the database. See [the rule for a shared server](#on-a-shared-server-a-database-for-each-customer) |
 | Confidential contract text spreads | Documents and evidence are references; nothing is sent anywhere by itself | Requirement texts are in the database, the audit log, exports and backups |
 
 **Deleting a project does not remove it from the audit log.** The log's entries say what was recorded, including
 wording, and are chained, so removing one would break the chain. Earlier backups hold the project too. To be rid of the
 data altogether, delete the database and its backups; use a database for each customer if that may be needed.
+
+## On a shared server: a database for each customer
+
+A token, or a session from single sign-on, can read every project in the database it belongs to. So on a server that
+several people or programs share, **each customer has a ContractMesh database of its own, and an AssuranceMesh database
+of its own**, each with its own `serve` and tokens. This holds until tokens and sessions can be limited to a project,
+which is not built.
+
+- A program that reads for two customers has a token for each.
+- Suppliers, services and controls that customers share are then kept once in each database.
+- RiskMesh reads from one address for each program, so it also needs data of its own for each customer. One RiskMesh
+  over all customers needs access to all of them, which is what this rule avoids.
+- Only those who run the server have access to the database files: the desktop program and the command line open the
+  database directly, without a token.
+
+One person on their own computer can keep every customer in one database.
 
 ## Against MVSP
 
