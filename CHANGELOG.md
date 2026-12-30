@@ -4,6 +4,8 @@
 
 ### Corrected
 
+- A text in a CSV file cannot become a formula in a spreadsheet that separates with `;`, as Danish Excel does (CoreMesh
+  0.2.1).
 - A requirement is flagged when one it depends on or refines gets a new wording, and when the document it comes from gets a
   new version. *Needs attention* lists the requirements that are still from an earlier version.
 - What a control's conclusion rests on is read from AssuranceMesh: a failed test, evidence that is not reviewed, not
