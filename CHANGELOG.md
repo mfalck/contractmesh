@@ -4,6 +4,7 @@
 
 ### Security
 
+- A database password is hidden in more cases when an address is shown (CoreMesh 0.2.2).
 - Calls to the other programs on this computer never go through a proxy that is set for the network.
 - A cell in the Excel import can have at most 100 numbers or limits.
 - The rule for a shared server is written down: a database for each customer, as a token is not limited to a project
