@@ -95,6 +95,8 @@ def test_a_whole_flow_over_the_api(cm, tokens):
     csv = client.get("/api/v1/projects/OUT-1/export.csv", headers=bearer(tokens["viewer"]))
     assert csv.status_code == 200 and csv.text.splitlines()[1].startswith("SEC-4.2,Daily backup,CONTRACTUAL")
     assert "2026-02-16" in csv.text     # 30 working days after Monday 5 January
+    danish = client.get("/api/v1/projects/OUT-1/export.csv?danish_excel=true", headers=bearer(tokens["viewer"]))
+    assert danish.text.startswith("\ufeff") and danish.text.splitlines()[1].startswith("SEC-4.2;Daily backup;")
 
 
 def test_riskmesh_reads_suppliers_and_services_changed_since(cm, tokens):

@@ -444,10 +444,12 @@ def create_app(cm: ContractMesh, *, open_without_token: bool = False, allowed_ho
 
     @v1.get("/projects/{project}/export.csv")
     @needs("viewer")
-    def export_csv(project: str) -> Response:
-        text = csv_text(cm.export_rows(project), cm.EXPORT_COLUMNS)
+    def export_csv(project: str, danish_excel: bool = False) -> Response:
+        """danish_excel: separated with ; and with 1234,5, and with a BOM, so that it opens in columns there."""
+        text = csv_text(cm.export_rows(project), cm.EXPORT_COLUMNS, danish_excel)
         cm.record_event("EXPORT", "project", project, {"format": "csv", "rows": text.count("\n") - 1})
-        return Response(text, media_type="text/csv; charset=utf-8",
+        return Response("\ufeff" + text if danish_excel else text,
+                        media_type="text/csv; charset=utf-8",
                         headers={"Content-Disposition": f'attachment; filename="{_safe(project)}-status.csv"'})
 
     @v1.get("/audit-log")

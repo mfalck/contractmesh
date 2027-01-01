@@ -40,7 +40,7 @@ py -m pip install -e ".[dev]"
 py -m contractmesh.cli project add OUT-1 "Outsourcing" --commencement 2026-01-05
 py -m contractmesh.cli requirement add OUT-1 SEC-4.2 "Daily backup" --text "The supplier backs up customer data daily." --source "Appendix 7, 4.2" --days 30 --working-days
 py -m contractmesh.cli dashboard OUT-1
-py -m contractmesh.cli export OUT-1 --out status.csv
+py -m contractmesh.cli export OUT-1 --out status.csv          # add --danish-excel for a Danish Excel
 ```
 
 The database is `contractmesh.db` in the current folder, readable only by you; set `CONTRACTMESH_DB` for
