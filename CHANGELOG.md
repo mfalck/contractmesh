@@ -34,6 +34,8 @@
 
 ### Added
 
+- **CSV files that open in columns in a Danish Excel**, separated with `;` and with `1234,5` (CoreMesh 0.2.3): `export
+  --danish-excel` on the command line, `?danish_excel=true` in the API. Without it the files are as before.
 - **Links from Excel:** a column with the customer's requirements that a subcontractor's requirement fulfils, so that two
   contracts can be compared as soon as they are imported.
 - **Limits from Excel:** the import reads a column with limits as figures (*Notice: at most 4 hours*), in English and Danish.

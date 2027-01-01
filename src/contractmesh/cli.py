@@ -160,6 +160,8 @@ def build_parser() -> argparse.ArgumentParser:
     export = sub.add_parser("export", help="a status overview as CSV")
     export.add_argument("project")
     export.add_argument("--out", help="file (default: standard output)")
+    export.add_argument("--danish-excel", action="store_true",
+                        help="opens in columns in a Danish Excel: separated with ; and with 1234,5")
 
     sub.add_parser("verify-audit", help="check the audit log's hash chain")
 
@@ -332,7 +334,7 @@ def _run(args: argparse.Namespace) -> int:
                             owner=args.owner))
         return 0
     if args.command == "export":
-        text = csv_text(cm.export_rows(args.project), cm.EXPORT_COLUMNS)
+        text = csv_text(cm.export_rows(args.project), cm.EXPORT_COLUMNS, args.danish_excel)
         if args.out:
             with open(args.out, "w", encoding="utf-8-sig", newline="") as f:
                 f.write(text)

@@ -180,6 +180,8 @@ def test_the_command_line(tmp_path, monkeypatch, capsys):
     monkeypatch.delenv("CONTRACTMESH_ASSURANCEMESH_URL", raising=False)
     assert cli.main(["project", "add", "ONE", "One"]) == 0
     assert cli.main(["project", "export", "ONE", "--out", str(tmp_path / "one.json")]) == 0
+    assert cli.main(["export", "ONE", "--danish-excel", "--out", str(tmp_path / "da.csv")]) == 0
+    assert "key;title;" in (tmp_path / "da.csv").read_text("utf-8-sig")
     assert json.loads((tmp_path / "one.json").read_text("utf-8"))["project"] == "ONE"
     assert cli.main(["project", "export", "ONE", "--out", str(tmp_path / "one.json")]) == 1    # never overwritten
     assert cli.main(["backup", str(tmp_path / "copy.db")]) == 0
